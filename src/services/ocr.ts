@@ -1,4 +1,4 @@
-import { createWorker, type Worker } from 'tesseract.js';
+import { createWorker, PSM, type Worker } from 'tesseract.js';
 import type { OcrResult } from '../types';
 
 let chiWorkerPromise: Promise<Worker> | null = null;
@@ -33,11 +33,18 @@ async function getChiWorker(): Promise<Worker> {
   return chiWorkerPromise;
 }
 
-async function getEngWorker(): Promise<Worker> {
+async function getEngSparseWorker(): Promise<Worker> {
   if (!engWorkerPromise) {
-    engWorkerPromise = createWorker('eng', 1, {
-      logger: createLogger(),
-    }).catch((err) => {
+    engWorkerPromise = (async () => {
+      const worker = await createWorker('eng', 1, {
+        logger: createLogger(),
+      });
+      await worker.setParameters({
+        tessedit_pageseg_mode: PSM.SPARSE_TEXT,
+        tessedit_char_whitelist: '0123456789.-¥￥',
+      });
+      return worker;
+    })().catch((err) => {
       engWorkerPromise = null;
       throw err;
     });
@@ -46,72 +53,32 @@ async function getEngWorker(): Promise<Worker> {
 }
 
 /**
- * Convert a Blob into an iOS-Safari-safe PNG Blob (never pass raw HTMLCanvasElement
- * to tesseract.js v6, which can return empty text on WebKit/iOS Safari).
+ * Extract amount from SPARSE_TEXT digit-whitelist output (e.g. "4 5 -255.50 708 8 2026...")
  */
-async function createCropBlobForAmount(blob: Blob): Promise<Blob> {
-  try {
-    const img = await loadImageFromBlob(blob);
-    const w = img.naturalWidth;
-    const h = img.naturalHeight;
-    if (!w || !h) return blob;
+function extractSparseAmount(rawText: string): number | null {
+  const txt = rawText.replace(/\s+/g, ' ').trim();
+  if (!txt) return null;
 
-    // Crop the upper-middle band (15%..62% height) where WeChat/Alipay bold amounts live
-    const sy = Math.round(h * 0.14);
-    const sh = Math.round(h * 0.52);
-    const targetW = Math.min(1200, w);
-    const scale = targetW / w;
-    const targetH = Math.max(1, Math.round(sh * scale));
-
-    const canvas = document.createElement('canvas');
-    canvas.width = targetW;
-    canvas.height = targetH;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return blob;
-
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, targetW, targetH);
-    ctx.drawImage(img, 0, sy, w, sh, 0, 0, targetW, targetH);
-
-    // Light dark-mode inversion check
-    const imgData = ctx.getImageData(0, 0, targetW, targetH);
-    const d = imgData.data;
-    let sumLum = 0;
-    for (let i = 0; i < d.length; i += 4) {
-      sumLum += 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+  // 1. Highest priority: negative payment amount like -255.50, -3.00, -38.36 (WeChat / Alipay)
+  const negMatches = txt.matchAll(/(?:^|[\s¥￥])-(\d{1,5}\.\d{1,2})(?![\d.])/g);
+  for (const m of negMatches) {
+    const val = parseFloat(m[1]);
+    if (isPlausibleMealAmount(val)) {
+      return Math.round(val * 100) / 100;
     }
-    if (sumLum / (d.length / 4) < 115) {
-      for (let i = 0; i < d.length; i += 4) {
-        d[i] = 255 - d[i];
-        d[i + 1] = 255 - d[i + 1];
-        d[i + 2] = 255 - d[i + 2];
-      }
-      ctx.putImageData(imgData, 0, 0);
-    }
-
-    const outBlob = await new Promise<Blob | null>((resolve) =>
-      canvas.toBlob((b) => resolve(b), 'image/png')
-    );
-    return outBlob ?? blob;
-  } catch {
-    return blob;
   }
-}
 
-function loadImageFromBlob(blob: Blob): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const url = URL.createObjectURL(blob);
-    const img = new Image();
-    img.onload = () => {
-      URL.revokeObjectURL(url);
-      resolve(img);
-    };
-    img.onerror = (e) => {
-      URL.revokeObjectURL(url);
-      reject(e);
-    };
-    img.src = url;
-  });
+  // 2. Currency-prefixed amount like ¥123.20 or ¥38.5
+  const yenMatches = txt.matchAll(/[¥￥](\d{1,5}(?:\.\d{1,2})?)(?![\d.])/g);
+  for (const m of yenMatches) {
+    const val = parseFloat(m[1]);
+    if (isPlausibleMealAmount(val)) {
+      return Math.round(val * 100) / 100;
+    }
+  }
+
+  // 3. Fallback to standard parser
+  return parseReceiptText(rawText).amount;
 }
 
 export async function recognizeReceipt(
@@ -120,30 +87,61 @@ export async function recognizeReceipt(
 ): Promise<OcrResult> {
   progressListener = onProgress ?? null;
   try {
-    // Pass 1: Pass Blob directly (iOS Safari safe!) to chi_sim+eng worker
+    // Pass 1: Full-image chi_sim+eng directly on Blob (iOS Safari safe)
     const chiWorker = await getChiWorker();
     const { data } = await chiWorker.recognize(blob);
     let rawText = data.text || '';
     let parsed = parseReceiptText(rawText);
 
-    // Pass 2 (Dual-insurance): If amount was not found, run fast eng worker on upper-middle amount band
+    // Pass 2: Fast SPARSE_TEXT + digit-whitelist scan on upper-middle amount band
+    // Fixes WeChat "全部账单" / "交易详情" where giant bold amounts are skipped by PSM 3
     if (parsed.amount === null) {
-      onProgress?.('正在补充识别金额区域...', 65);
-      const cropBlob = await createCropBlobForAmount(blob);
-      const engWorker = await getEngWorker();
-      const { data: engData } = await engWorker.recognize(cropBlob);
-      const engText = engData.text || '';
-      const engParsed = parseReceiptText(engText);
-      if (engParsed.amount !== null) {
+      onProgress?.('正在补充识别金额区域...', 68);
+      const engWorker = await getEngSparseWorker();
+      const { width, height } = await getImageDimensions(blob);
+
+      const upperRect =
+        width > 0 && height > 0
+          ? {
+              left: Math.round(width * 0.1),
+              top: Math.round(height * 0.16),
+              width: Math.round(width * 0.8),
+              height: Math.round(height * 0.36),
+            }
+          : undefined;
+
+      const { data: upperData } = await engWorker.recognize(
+        blob,
+        upperRect ? { rectangle: upperRect } : undefined
+      );
+      const upperText = upperData.text || '';
+      let sparseAmount = extractSparseAmount(upperText);
+
+      // Pass 2b: If still not found, check lower band (e.g. bottom-anchored checkout totals)
+      let lowerText = '';
+      if (sparseAmount === null && width > 0 && height > 0) {
+        onProgress?.('正在补充识别底部金额...', 85);
+        const lowerRect = {
+          left: Math.round(width * 0.05),
+          top: Math.round(height * 0.5),
+          width: Math.round(width * 0.9),
+          height: Math.round(height * 0.44),
+        };
+        const { data: lowerData } = await engWorker.recognize(blob, { rectangle: lowerRect });
+        lowerText = lowerData.text || '';
+        sparseAmount = extractSparseAmount(lowerText);
+      }
+
+      if (sparseAmount !== null) {
         parsed = {
-          amount: engParsed.amount,
-          date: parsed.date ?? engParsed.date,
+          amount: sparseAmount,
+          date: parsed.date,
         };
       }
-      if (engText.trim()) {
-        rawText = rawText.trim()
-          ? `${rawText}\n--- 补充金额区 ---\n${engText}`
-          : engText;
+
+      const extraText = [upperText.trim(), lowerText.trim()].filter(Boolean).join('\n');
+      if (extraText) {
+        rawText = rawText.trim() ? `${rawText}\n--- 补充金额区 ---\n${extraText}` : extraText;
       }
     }
 
@@ -157,7 +155,6 @@ export async function recognizeReceipt(
 }
 
 export function parseReceiptText(rawText: string): { amount: number | null; date: string | null } {
-  // Normalize full-width digits, dashes, and punctuation
   const normalized = rawText
     .replace(/[０-９]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xfee0))
     .replace(/[−–—﹣－~]/g, '-')
@@ -183,8 +180,18 @@ function extractAmount(text: string): number | null {
     const isExcluded = excludeLineKeywords.test(compact) && !highPriorityKeywords.test(compact);
     if (isExcluded) continue;
 
-    // 1. Keyword + optional currency/minus symbol + number
+    // 1. Keyword + optional currency/minus symbol + number (handles "实付款29.8", "合计已优惠5元¥123.2")
     if (highPriorityKeywords.test(compact)) {
+      const yenAfterKw = compact.match(
+        /(?:实付金额|实付款|实付|支付金额|付款金额|交易金额|消费金额|订单金额|合计|总计|应付|小计|金额)[^¥￥]{0,12}[¥￥](\d{1,6}(?:,\d{3})*(?:\.\d{1,2})?)/
+      );
+      if (yenAfterKw) {
+        const val = parseFloat(yenAfterKw[1].replace(/,/g, ''));
+        if (isPlausibleMealAmount(val)) {
+          candidates.push({ value: val, score: 108 });
+        }
+      }
+
       const m = compact.match(
         /(?:实付金额|实付款|实付|支付金额|付款金额|交易金额|消费金额|订单金额|合计|总计|应付|小计|金额)[^0-9.-]{0,6}[¥￥\-一]?(\d{1,6}(?:,\d{3})*(?:\.\d{1,2})?)/
       );
@@ -196,7 +203,7 @@ function extractAmount(text: string): number | null {
       }
     }
 
-    // 2. Currency symbol ¥ / ￥ or leading minus / Chinese '一' on payment screenshots (e.g., -125.00, ¥38.50)
+    // 2. Currency symbol ¥ / ￥ or leading minus / Chinese '一' on payment screenshots
     const currencyMatches = compact.matchAll(
       /(?:[¥￥]|(?<![\d])[-一])(\d{1,6}(?:,\d{3})*(?:\.\d{1,2})?)/g
     );
@@ -211,12 +218,11 @@ function extractAmount(text: string): number | null {
       }
     }
 
-    // 3. Standalone decimal numbers (XX.XX) — very common in WeChat/Alipay bold center amount
+    // 3. Standalone decimal numbers (XX.XX)
     const decimalMatches = compact.matchAll(/(?<![\d.])(\d{1,5}\.\d{2})(?![\d.])/g);
     for (const m of decimalMatches) {
       const val = parseFloat(m[1]);
       if (isPlausibleMealAmount(val)) {
-        // Standalone line containing basically just the amount gets a strong boost
         const isStandalone = /^[-¥￥一]?\d{1,5}\.\d{2}元?$/.test(compact);
         candidates.push({
           value: val,
