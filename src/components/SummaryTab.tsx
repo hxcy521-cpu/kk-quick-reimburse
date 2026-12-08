@@ -11,7 +11,7 @@ import type { ImportedApplicantSheet, ReimbursementItem } from '../types';
 import {
   exportMasterSummaryExcel,
   importApplicantExcel,
-  triggerDownload,
+  shareOrDownloadExcel,
 } from '../services/excel';
 
 interface SummaryTabProps {
@@ -95,7 +95,7 @@ export function SummaryTab({ allLocalItems }: SummaryTabProps) {
     setExporting(true);
     try {
       const { blob, fileName } = await exportMasterSummaryExcel(combinedGroups);
-      triggerDownload(blob, fileName);
+      await shareOrDownloadExcel(blob, fileName, 'KINGKONG 餐费报销汇总大表');
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : '导出汇总大表失败');
     } finally {
@@ -320,7 +320,7 @@ export function SummaryTab({ allLocalItems }: SummaryTabProps) {
             ) : (
               <Download className="h-3.5 w-3.5" />
             )}
-            导出汇总大表
+            导出 / 分享大表
           </button>
         </div>
 

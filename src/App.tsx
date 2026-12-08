@@ -27,7 +27,7 @@ import {
   getImageDimensions,
   recognizeReceipt,
 } from './services/ocr';
-import { exportSingleApplicantExcel, triggerDownload } from './services/excel';
+import { exportSingleApplicantExcel, shareOrDownloadExcel } from './services/excel';
 import { ReceiptCard } from './components/ReceiptCard';
 import { SummaryTab } from './components/SummaryTab';
 import { InstallGuideModal } from './components/InstallGuideModal';
@@ -324,10 +324,18 @@ export default function App() {
     setExporting(true);
     try {
       const { blob, fileName } = await exportSingleApplicantExcel(activeApplicant, currentItems);
-      triggerDownload(blob, fileName);
-      showToast(`已导出：${fileName}`);
+      const outcome = await shareOrDownloadExcel(
+        blob,
+        fileName,
+        `${activeApplicant}的餐费报销明细表`
+      );
+      if (outcome === 'shared') {
+        showToast('已调起分享，可直接发给微信或财务');
+      } else if (outcome === 'downloaded') {
+        showToast(`已保存：${fileName}`);
+      }
     } catch {
-      showToast('导出 Excel 失败，请重试');
+      showToast('导出报销表失败，请重试');
     } finally {
       setExporting(false);
     }
@@ -635,7 +643,7 @@ export default function App() {
                   ) : (
                     <Download className="h-3.5 w-3.5" />
                   )}
-                  导出单人表
+                  导出 / 分享
                 </button>
               </div>
 

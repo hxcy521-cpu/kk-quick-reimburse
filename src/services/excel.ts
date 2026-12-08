@@ -743,3 +743,40 @@ export function triggerDownload(blob: Blob, fileName: string) {
   document.body.removeChild(a);
   setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
+
+/**
+ * Prefer native iOS/Android Share Sheet (Web Share API with files) so users can
+ * send the .xlsx directly to WeChat/Finance; fall back to standard download on desktop
+ * or if native share is unavailable.
+ */
+export async function shareOrDownloadExcel(
+  blob: Blob,
+  fileName: string,
+  title?: string
+): Promise<'shared' | 'downloaded' | 'cancelled'> {
+  try {
+    const file = new File([blob], fileName, {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    });
+    if (
+      typeof navigator !== 'undefined' &&
+      typeof navigator.share === 'function' &&
+      typeof navigator.canShare === 'function' &&
+      navigator.canShare({ files: [file] })
+    ) {
+      await navigator.share({
+        files: [file],
+        title: title || fileName,
+      });
+      return 'shared';
+    }
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      return 'cancelled';
+    }
+    // Any other share error (e.g. gesture timeout) falls back cleanly to file download
+  }
+
+  triggerDownload(blob, fileName);
+  return 'downloaded';
+}
