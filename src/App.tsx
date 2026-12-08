@@ -594,7 +594,7 @@ export default function App() {
               </div>
 
               <div className="relative z-10 mt-3 flex items-center justify-between text-[10.5px] text-[#8C98AC]">
-                <span>右侧 F 列保持原图分辨率</span>
+                <span>右侧横向凭证墙 · 保持原图分辨率</span>
                 <span>可直接发给汇总人合并</span>
               </div>
             </section>

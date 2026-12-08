@@ -2,17 +2,19 @@ import ExcelJS from 'exceljs';
 import type { ImportedApplicantSheet, ReimbursementItem } from '../types';
 import { getImageDimensions } from './ocr';
 
-const IMAGE_COL_INDEX = 5; // 0-based index for Column F (6th column)
-const IMAGE_COL_WIDTH = 30; // Excel character width (~215px)
-const IMAGE_ROW_HEIGHT_PT = 175; // ~233px row height for crisp preview while keeping lossless original bytes
-const BOX_MAX_W_PX = 195;
-const BOX_MAX_H_PX = 215;
+const DATA_ROW_HEIGHT_PT = 24;
+const PROOFS_PER_ROW = 8;
+const PROOF_START_COL_0 = 6; // 0-based index 6 = Column G (Col F is a narrow spacer)
+const PROOF_COL_WIDTH = 20; // ~145px wide
+const PROOF_IMAGE_ROWS = 7; // 7 * 24pt = 168pt (~224px tall)
+const PROOF_BOX_MAX_W_PX = 130;
+const PROOF_BOX_MAX_H_PX = 206;
 
 const THIN_BORDER: Partial<ExcelJS.Borders> = {
-  top: { style: 'thin', color: { argb: 'FFD1D5DB' } },
-  left: { style: 'thin', color: { argb: 'FFD1D5DB' } },
-  bottom: { style: 'thin', color: { argb: 'FFD1D5DB' } },
-  right: { style: 'thin', color: { argb: 'FFD1D5DB' } },
+  top: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+  left: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+  bottom: { style: 'thin', color: { argb: 'FFE2E8F0' } },
+  right: { style: 'thin', color: { argb: 'FFE2E8F0' } },
 };
 
 /**
@@ -42,7 +44,6 @@ async function prepareLosslessExcelImage(
     return { buffer: await blob.arrayBuffer(), extension: 'png', width: w, height: h };
   }
 
-  // Convert WebP / other formats to lossless PNG at exact original resolution
   const bitmap = await createImageBitmap(blob);
   const canvas = document.createElement('canvas');
   canvas.width = bitmap.width;
@@ -76,61 +77,92 @@ function fitInBox(imgW: number, imgH: number, maxW: number, maxH: number): { wid
 }
 
 function setupColumns(sheet: ExcelJS.Worksheet) {
-  sheet.columns = [
-    { key: 'seq', width: 14 },
-    { key: 'date', width: 15 },
-    { key: 'amount', width: 14 },
-    { key: 'people', width: 16 },
-    { key: 'note', width: 24 },
-    { key: 'image', width: IMAGE_COL_WIDTH },
+  const cols: Partial<ExcelJS.Column>[] = [
+    { key: 'seq', width: 11 }, // A
+    { key: 'date', width: 14 }, // B
+    { key: 'amount', width: 13 }, // C
+    { key: 'people', width: 14 }, // D
+    { key: 'note', width: 22 }, // E
+    { key: 'spacer', width: 3 }, // F (clean visual gap)
   ];
+  for (let i = 0; i < PROOFS_PER_ROW; i++) {
+    cols.push({ key: `proof_${i + 1}`, width: PROOF_COL_WIDTH }); // G..N
+  }
+  sheet.columns = cols;
 }
 
-function styleHeaderRow(row: ExcelJS.Row) {
-  row.height = 28;
-  row.eachCell((cell) => {
-    cell.font = { name: '微软雅黑', size: 11, bold: true, color: { argb: 'FFFFFFFF' } };
+function styleLeftHeaderRow(sheet: ExcelJS.Worksheet, rowNum: number) {
+  const row = sheet.getRow(rowNum);
+  row.height = 26;
+  const headers = ['序号', '日期', '金额', '人员', '备注'];
+  headers.forEach((text, i) => {
+    const cell = row.getCell(i + 1);
+    cell.value = text;
+    cell.font = { name: '微软雅黑', size: 10.5, bold: true, color: { argb: 'FFFFFFFF' } };
     cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1677FF' } };
     cell.alignment = { vertical: 'middle', horizontal: 'center' };
     cell.border = THIN_BORDER;
   });
 }
 
-function styleDataRow(row: ExcelJS.Row, hasImage: boolean) {
-  row.height = hasImage ? IMAGE_ROW_HEIGHT_PT : 26;
-  row.eachCell((cell, colNumber) => {
-    cell.font = { name: '微软雅黑', size: 10, color: { argb: 'FF1E293B' } };
+function writeLeftDataRow(
+  sheet: ExcelJS.Worksheet,
+  rowNum: number,
+  seq: number,
+  date: string,
+  amount: number,
+  people: string,
+  note: string
+) {
+  const row = sheet.getRow(rowNum);
+  row.height = DATA_ROW_HEIGHT_PT;
+  const values = [seq, date, amount, people, note];
+  values.forEach((val, i) => {
+    const cell = row.getCell(i + 1);
+    cell.value = val;
+    cell.font = { name: '微软雅黑', size: 10, color: { argb: 'FF0B1220' } };
     cell.border = THIN_BORDER;
-    if (colNumber === 3) {
+    if (i === 2) {
       cell.numFmt = '#,##0.00';
       cell.alignment = { vertical: 'middle', horizontal: 'right' };
-    } else if (colNumber === 5) {
+    } else if (i === 4) {
       cell.alignment = { vertical: 'middle', horizontal: 'left', wrapText: true };
     } else {
-      cell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
+      cell.alignment = { vertical: 'middle', horizontal: 'center' };
     }
   });
 }
 
-function styleSubtotalRow(row: ExcelJS.Row, isGrandTotal = false) {
-  row.height = isGrandTotal ? 30 : 26;
-  row.eachCell((cell, colNumber) => {
+function writeLeftSubtotalRow(
+  sheet: ExcelJS.Worksheet,
+  rowNum: number,
+  label: string,
+  amountCellValue: ExcelJS.CellValue,
+  applicantLabel: string,
+  isGrandTotal = false
+) {
+  const row = sheet.getRow(rowNum);
+  row.height = isGrandTotal ? 28 : 25;
+  const values: ExcelJS.CellValue[] = [label, '', amountCellValue, applicantLabel, ''];
+  values.forEach((val, i) => {
+    const cell = row.getCell(i + 1);
+    cell.value = val;
     cell.font = {
       name: '微软雅黑',
-      size: isGrandTotal ? 12 : 11,
+      size: isGrandTotal ? 11.5 : 10.5,
       bold: true,
-      color: { argb: isGrandTotal ? 'FF9A3412' : 'FF0F172A' },
+      color: { argb: isGrandTotal ? 'FF0958D9' : 'FF0B1220' },
     };
     cell.fill = {
       type: 'pattern',
       pattern: 'solid',
-      fgColor: { argb: isGrandTotal ? 'FFFFEDD5' : 'FFF1F5F9' },
+      fgColor: { argb: isGrandTotal ? 'FFE0EEFF' : 'FFF4F8FF' },
     };
     cell.border = THIN_BORDER;
-    if (colNumber === 3) {
+    if (i === 2) {
       cell.numFmt = '#,##0.00';
       cell.alignment = { vertical: 'middle', horizontal: 'right' };
-    } else if (colNumber === 1) {
+    } else if (i === 0) {
       cell.alignment = { vertical: 'middle', horizontal: 'left' };
     } else {
       cell.alignment = { vertical: 'middle', horizontal: 'center' };
@@ -138,35 +170,114 @@ function styleSubtotalRow(row: ExcelJS.Row, isGrandTotal = false) {
   });
 }
 
-async function embedRowImage(
+function setupRightProofHeader(sheet: ExcelJS.Worksheet, subtitle: string) {
+  // G1:N1 Proof Wall Title
+  sheet.mergeCells('G1:N1');
+  const proofTitle = sheet.getCell('G1');
+  proofTitle.value = '付款凭证 / PAYMENT PROOFS';
+  proofTitle.font = { name: '微软雅黑', size: 12, bold: true, color: { argb: 'FFFFFFFF' } };
+  proofTitle.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0958D9' } };
+  proofTitle.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+
+  // G2:N2 Subtitle
+  sheet.mergeCells('G2:N2');
+  const proofSub = sheet.getCell('G2');
+  proofSub.value = subtitle;
+  proofSub.font = { name: '微软雅黑', size: 9.5, color: { argb: 'FF4E5B70' } };
+  proofSub.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF0F6FF' } };
+  proofSub.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+}
+
+function ensureCompactRowHeights(sheet: ExcelJS.Worksheet, fromRow: number, toRow: number) {
+  for (let r = fromRow; r <= toRow; r++) {
+    const row = sheet.getRow(r);
+    if (!row.height) {
+      row.height = DATA_ROW_HEIGHT_PT;
+    }
+  }
+}
+
+interface ProofEntry {
+  item: ReimbursementItem;
+  caption: string;
+}
+
+/**
+ * Place proof images horizontally (up to 8 per band) starting at `startRow` in Columns G..N,
+ * with a crisp light-blue caption bar directly beneath each image.
+ * Returns the next available row number below the placed proof bands.
+ */
+async function placeHorizontalProofBands(
   workbook: ExcelJS.Workbook,
   sheet: ExcelJS.Worksheet,
-  rowNumber: number,
-  item: ReimbursementItem
-) {
-  if (!item.imageBlob) return;
-  const prepared = await prepareLosslessExcelImage(
-    item.imageBlob,
-    item.imageMime,
-    item.imageWidth,
-    item.imageHeight
-  );
-  const imageId = workbook.addImage({
-    buffer: prepared.buffer,
-    extension: prepared.extension,
-  });
-  const display = fitInBox(prepared.width, prepared.height, BOX_MAX_W_PX, BOX_MAX_H_PX);
-  // Center visually inside cell F (col index 5, 0-based row = rowNumber - 1)
-  const cellW = 215;
-  const cellH = 233;
-  const colOffset = Math.max(0.03, ((cellW - display.width) / 2) / cellW);
-  const rowOffset = Math.max(0.03, ((cellH - display.height) / 2) / cellH);
+  proofs: ProofEntry[],
+  startRow: number
+): Promise<number> {
+  if (proofs.length === 0) return startRow;
 
-  sheet.addImage(imageId, {
-    tl: { col: IMAGE_COL_INDEX + colOffset, row: rowNumber - 1 + rowOffset },
-    ext: { width: display.width, height: display.height },
-    editAs: 'oneCell',
-  });
+  let currentRow = startRow;
+
+  for (let offset = 0; offset < proofs.length; offset += PROOFS_PER_ROW) {
+    const band = proofs.slice(offset, offset + PROOFS_PER_ROW);
+    const imgStartRow = currentRow;
+    const captionRow = imgStartRow + PROOF_IMAGE_ROWS;
+
+    // Ensure all rows in this band have standard compact height so the image area is ~224px tall
+    ensureCompactRowHeights(sheet, imgStartRow, captionRow);
+
+    // Style the caption bar across G..N
+    const capRowObj = sheet.getRow(captionRow);
+    capRowObj.height = DATA_ROW_HEIGHT_PT;
+    for (let slot = 0; slot < PROOFS_PER_ROW; slot++) {
+      const cell = capRowObj.getCell(PROOF_START_COL_0 + 1 + slot);
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEFF6FF' } };
+      cell.font = { name: '微软雅黑', size: 9.5, bold: true, color: { argb: 'FF1677FF' } };
+      cell.alignment = { vertical: 'middle', horizontal: 'center' };
+    }
+
+    for (let slot = 0; slot < band.length; slot++) {
+      const entry = band[slot];
+      const col1Based = PROOF_START_COL_0 + 1 + slot;
+      capRowObj.getCell(col1Based).value = entry.caption;
+
+      if (!entry.item.imageBlob) continue;
+      const prepared = await prepareLosslessExcelImage(
+        entry.item.imageBlob,
+        entry.item.imageMime,
+        entry.item.imageWidth,
+        entry.item.imageHeight
+      );
+      const imageId = workbook.addImage({
+        buffer: prepared.buffer,
+        extension: prepared.extension,
+      });
+
+      const display = fitInBox(
+        prepared.width,
+        prepared.height,
+        PROOF_BOX_MAX_W_PX,
+        PROOF_BOX_MAX_H_PX
+      );
+
+      // Anchor cleanly inside Column (G + slot) at row imgStartRow (0-based = imgStartRow - 1)
+      sheet.addImage(imageId, {
+        tl: {
+          col: PROOF_START_COL_0 + slot + 0.08,
+          row: imgStartRow - 1 + 0.25,
+        },
+        ext: {
+          width: display.width,
+          height: display.height,
+        },
+        editAs: 'oneCell',
+      });
+    }
+
+    // Leave 1 blank row below caption before next band
+    currentRow = captionRow + 2;
+  }
+
+  return currentRow;
 }
 
 function getYearMonthTag(): string {
@@ -183,64 +294,79 @@ export async function exportSingleApplicantExcel(
   items: ReimbursementItem[]
 ): Promise<{ blob: Blob; fileName: string }> {
   const workbook = new ExcelJS.Workbook();
-  workbook.creator = '快报销 Web App';
+  workbook.creator = 'KINGKONG 餐费快速报销';
   workbook.created = new Date();
 
   const sheet = workbook.addWorksheet('餐费报销明细表');
   setupColumns(sheet);
 
-  // Row 1: Title
-  sheet.mergeCells('A1:F1');
+  // Row 1: Left Title (A1:E1)
+  sheet.mergeCells('A1:E1');
   const titleCell = sheet.getCell('A1');
   titleCell.value = '餐费报销明细表';
-  titleCell.font = { name: '微软雅黑', size: 16, bold: true, color: { argb: 'FF0F172A' } };
+  titleCell.font = { name: '微软雅黑', size: 15, bold: true, color: { argb: 'FF0B1220' } };
   titleCell.alignment = { vertical: 'middle', horizontal: 'center' };
-  sheet.getRow(1).height = 36;
+  sheet.getRow(1).height = 34;
 
-  // Row 2: Applicant Info
-  sheet.mergeCells('A2:F2');
+  // Row 2: Applicant Info (A2:E2)
+  sheet.mergeCells('A2:E2');
   const applicantCell = sheet.getCell('A2');
   applicantCell.value = `申请人：${applicant}`;
-  applicantCell.font = { name: '微软雅黑', size: 11, bold: true, color: { argb: 'FF1677FF' } };
+  applicantCell.font = { name: '微软雅黑', size: 10.5, bold: true, color: { argb: 'FF1677FF' } };
   applicantCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF0F6FF' } };
-  applicantCell.alignment = { vertical: 'middle', horizontal: 'left' };
-  sheet.getRow(2).height = 26;
+  applicantCell.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+  sheet.getRow(2).height = 24;
 
-  // Row 3: Table Header
-  const headerRow = sheet.addRow(['序号', '日期', '金额', '人员', '备注', '凭证截图（原图）']);
-  styleHeaderRow(headerRow);
+  // Right Proof Wall Header (G1:N2)
+  setupRightProofHeader(
+    sheet,
+    `每排最多 ${PROOFS_PER_ROW} 张 · 按序号横向排布 · 原图分辨率无损保留`
+  );
+
+  // Row 3: Left Table Header
+  styleLeftHeaderRow(sheet, 3);
 
   const dataStartRow = 4;
   let subtotal = 0;
+  const proofEntries: ProofEntry[] = [];
 
   for (let i = 0; i < items.length; i++) {
     const item = items[i];
     const amt = Number(item.amount) || 0;
     subtotal += amt;
-    const row = sheet.addRow([
-      i + 1,
+    const seq = i + 1;
+    writeLeftDataRow(
+      sheet,
+      dataStartRow + i,
+      seq,
       item.date || '',
       amt,
       item.people || applicant,
-      item.note || '',
-      item.imageBlob ? '' : '无截图',
-    ]);
-    styleDataRow(row, Boolean(item.imageBlob));
-    await embedRowImage(workbook, sheet, row.number, item);
+      item.note || ''
+    );
+    if (item.imageBlob) {
+      proofEntries.push({
+        item,
+        caption: `第${seq}笔 · ¥${amt.toFixed(2)}`,
+      });
+    }
   }
 
   const dataEndRow = dataStartRow + items.length - 1;
-  const subRow = sheet.addRow([
+  const subRowNum = dataStartRow + items.length;
+  writeLeftSubtotalRow(
+    sheet,
+    subRowNum,
     '小写金额合计：',
-    '',
     items.length > 0
       ? { formula: `SUM(C${dataStartRow}:C${dataEndRow})`, result: Math.round(subtotal * 100) / 100 }
       : 0,
     applicant,
-    '',
-    '',
-  ]);
-  styleSubtotalRow(subRow, false);
+    false
+  );
+
+  // Place horizontal proof wall on the right starting at Row 3
+  await placeHorizontalProofBands(workbook, sheet, proofEntries, 3);
 
   const buffer = await workbook.xlsx.writeBuffer();
   const blob = new Blob([buffer], {
@@ -254,75 +380,103 @@ export async function exportMasterSummaryExcel(
   groups: Array<{ applicant: string; items: ReimbursementItem[] }>
 ): Promise<{ blob: Blob; fileName: string }> {
   const workbook = new ExcelJS.Workbook();
-  workbook.creator = '快报销 Web App';
+  workbook.creator = 'KINGKONG 餐费快速报销';
   workbook.created = new Date();
 
   const sheet = workbook.addWorksheet('餐费报销汇总表');
   setupColumns(sheet);
 
-  // Row 1: Title
-  sheet.mergeCells('A1:F1');
+  // Row 1: Left Title (A1:E1)
+  sheet.mergeCells('A1:E1');
   const titleCell = sheet.getCell('A1');
   titleCell.value = '餐费报销明细表';
-  titleCell.font = { name: '微软雅黑', size: 16, bold: true, color: { argb: 'FF0F172A' } };
+  titleCell.font = { name: '微软雅黑', size: 15, bold: true, color: { argb: 'FF0B1220' } };
   titleCell.alignment = { vertical: 'middle', horizontal: 'center' };
-  sheet.getRow(1).height = 36;
+  sheet.getRow(1).height = 34;
 
-  // Row 2: Header (aligns directly with the master template)
-  const headerRow = sheet.addRow(['序号', '日期', '金额', '人员', '备注', '凭证截图（原图）']);
-  styleHeaderRow(headerRow);
+  // Row 2: Left Table Header (aligns directly with master template)
+  styleLeftHeaderRow(sheet, 2);
 
+  // Right Proof Wall Header (G1:N2)
+  setupRightProofHeader(
+    sheet,
+    `按申请人分段 · 每排最多 ${PROOFS_PER_ROW} 张 · 原图分辨率无损保留`
+  );
+
+  let leftRow = 3;
+  let rightRow = 3;
   const subtotalCells: string[] = [];
   let grandTotal = 0;
 
   for (const group of groups) {
     if (group.items.length === 0) continue;
-    const startRow = sheet.rowCount + 1;
+    const startRow = leftRow;
     let groupTotal = 0;
+    const proofEntries: ProofEntry[] = [];
 
     for (let i = 0; i < group.items.length; i++) {
       const item = group.items[i];
       const amt = Number(item.amount) || 0;
       groupTotal += amt;
-      const row = sheet.addRow([
-        i + 1,
+      const seq = i + 1;
+      writeLeftDataRow(
+        sheet,
+        leftRow,
+        seq,
         item.date || '',
         amt,
         item.people || group.applicant,
-        item.note || '',
-        item.imageBlob ? '' : '无截图',
-      ]);
-      styleDataRow(row, Boolean(item.imageBlob));
-      await embedRowImage(workbook, sheet, row.number, item);
+        item.note || ''
+      );
+      if (item.imageBlob) {
+        proofEntries.push({
+          item,
+          caption: `${group.applicant} #${seq} · ¥${amt.toFixed(2)}`,
+        });
+      }
+      leftRow++;
     }
 
-    const endRow = sheet.rowCount;
+    const endRow = leftRow - 1;
     const roundedGroupTotal = Math.round(groupTotal * 100) / 100;
     grandTotal += roundedGroupTotal;
 
-    const subRow = sheet.addRow([
+    writeLeftSubtotalRow(
+      sheet,
+      leftRow,
       '小写金额合计：',
-      '',
       { formula: `SUM(C${startRow}:C${endRow})`, result: roundedGroupTotal },
       group.applicant,
-      '',
-      '',
-    ]);
-    styleSubtotalRow(subRow, false);
-    subtotalCells.push(`C${subRow.number}`);
+      false
+    );
+    subtotalCells.push(`C${leftRow}`);
+    leftRow++;
+
+    // Right side: Applicant Proof Banner + Horizontal Proof Bands
+    if (proofEntries.length > 0) {
+      ensureCompactRowHeights(sheet, rightRow, rightRow);
+      sheet.mergeCells(rightRow, PROOF_START_COL_0 + 1, rightRow, PROOF_START_COL_0 + PROOFS_PER_ROW);
+      const bannerCell = sheet.getRow(rightRow).getCell(PROOF_START_COL_0 + 1);
+      bannerCell.value = `申请人：${group.applicant} · 共 ${proofEntries.length} 张凭证 · 小计 ¥${roundedGroupTotal.toFixed(2)}`;
+      bannerCell.font = { name: '微软雅黑', size: 10, bold: true, color: { argb: 'FF0B1220' } };
+      bannerCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE2E8F0' } };
+      bannerCell.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+      rightRow++;
+
+      rightRow = await placeHorizontalProofBands(workbook, sheet, proofEntries, rightRow);
+    }
   }
 
-  const grandRow = sheet.addRow([
+  writeLeftSubtotalRow(
+    sheet,
+    leftRow,
     '餐费合计：',
-    '',
     subtotalCells.length > 0
       ? { formula: `SUM(${subtotalCells.join(',')})`, result: Math.round(grandTotal * 100) / 100 }
       : 0,
     '',
-    '',
-    '',
-  ]);
-  styleSubtotalRow(grandRow, true);
+    true
+  );
 
   const buffer = await workbook.xlsx.writeBuffer();
   const blob = new Blob([buffer], {
@@ -364,6 +518,7 @@ function getCellNumber(cell: ExcelJS.Cell): number {
 
 /**
  * Import an individual applicant's .xlsx file, preserving embedded original-resolution images.
+ * Supports BOTH the horizontal proof wall layout (Columns G..N) and legacy Column F layout.
  */
 export async function importApplicantExcel(file: File): Promise<ImportedApplicantSheet> {
   const workbook = new ExcelJS.Workbook();
@@ -375,7 +530,6 @@ export async function importApplicantExcel(file: File): Promise<ImportedApplican
     throw new Error(`文件「${file.name}」中未找到工作表`);
   }
 
-  // Detect applicant name from Row 2 ("申请人：XXX") or filename
   let applicant = '';
   for (let r = 1; r <= Math.min(5, sheet.rowCount); r++) {
     const txt = getCellText(sheet.getRow(r).getCell(1));
@@ -392,8 +546,11 @@ export async function importApplicantExcel(file: File): Promise<ImportedApplican
     }
   }
 
-  // Map 1-based rowNumber -> original image Blob from workbook media
+  // Extract images: map either by sequence number (from horizontal proof wall caption) or by row number (legacy Col F)
+  const seqImageMap = new Map<number, { blob: Blob; mime: string }>();
   const rowImageMap = new Map<number, { blob: Blob; mime: string }>();
+  const orderedGalleryImages: Array<{ row: number; col: number; blob: Blob; mime: string }> = [];
+
   for (const img of sheet.getImages()) {
     const media = workbook.getImage(Number(img.imageId));
     if (!media || !media.buffer) continue;
@@ -402,17 +559,44 @@ export async function importApplicantExcel(file: File): Promise<ImportedApplican
     const rawBuf = media.buffer as ArrayBuffer | Uint8Array;
     const bytes = rawBuf instanceof Uint8Array ? new Uint8Array(rawBuf) : new Uint8Array(rawBuf);
     const blob = new Blob([bytes], { type: mime });
-    // Anchor row in ExcelJS is 0-based float (e.g. 3.04 for Excel row 4)
-    const tlRow =
+
+    const tlRow0 =
       typeof img.range.tl.nativeRow === 'number'
         ? img.range.tl.nativeRow
         : Math.floor(img.range.tl.row);
-    const excelRowNumber = Math.floor(tlRow) + 1;
-    rowImageMap.set(excelRowNumber, { blob, mime });
+    const tlCol0 =
+      typeof img.range.tl.nativeCol === 'number'
+        ? img.range.tl.nativeCol
+        : Math.floor(img.range.tl.col);
+    const excelRow = Math.floor(tlRow0) + 1;
+    const excelCol = Math.floor(tlCol0) + 1;
+
+    if (tlCol0 >= PROOF_START_COL_0) {
+      // New horizontal proof wall: look downward in this column for caption "第N笔" or "#N"
+      let matchedSeq: number | null = null;
+      for (let scanR = excelRow; scanR <= Math.min(sheet.rowCount, excelRow + 12); scanR++) {
+        const cap = getCellText(sheet.getRow(scanR).getCell(excelCol));
+        const m = cap.match(/(?:第(\d+)笔|#(\d+))/);
+        if (m) {
+          matchedSeq = Number(m[1] || m[2]);
+          break;
+        }
+      }
+      if (matchedSeq && matchedSeq > 0) {
+        seqImageMap.set(matchedSeq, { blob, mime });
+      } else {
+        orderedGalleryImages.push({ row: excelRow, col: excelCol, blob, mime });
+      }
+    } else {
+      rowImageMap.set(excelRow, { blob, mime });
+    }
   }
+
+  orderedGalleryImages.sort((a, b) => a.row - b.row || a.col - b.col);
 
   const items: ReimbursementItem[] = [];
   const now = Date.now();
+  let seqCounter = 0;
 
   for (let r = 1; r <= sheet.rowCount; r++) {
     const row = sheet.getRow(r);
@@ -422,7 +606,6 @@ export async function importApplicantExcel(file: File): Promise<ImportedApplican
     const c4 = getCellText(row.getCell(4));
     const c5 = getCellText(row.getCell(5));
 
-    // Skip title, applicant line, header, subtotal, and total rows
     if (
       c1.includes('餐费报销') ||
       c1.includes('申请人') ||
@@ -433,13 +616,23 @@ export async function importApplicantExcel(file: File): Promise<ImportedApplican
       continue;
     }
 
-    const imgEntry = rowImageMap.get(r);
-    const hasMeaningfulData = Boolean(c2 || c3Num > 0 || c4 || c5 || imgEntry);
+    const legacyImg = rowImageMap.get(r);
+    const hasMeaningfulData = Boolean(c2 || c3Num > 0 || c4 || c5 || legacyImg);
     if (!hasMeaningfulData) continue;
+
+    seqCounter++;
+    const parsedSeq = /^\d+$/.test(c1) ? Number(c1) : seqCounter;
 
     if (!applicant && c4) {
       applicant = c4;
     }
+
+    const imgEntry =
+      seqImageMap.get(parsedSeq) ??
+      legacyImg ??
+      (orderedGalleryImages[seqCounter - 1]
+        ? { blob: orderedGalleryImages[seqCounter - 1].blob, mime: orderedGalleryImages[seqCounter - 1].mime }
+        : undefined);
 
     let imgW = 0;
     let imgH = 0;

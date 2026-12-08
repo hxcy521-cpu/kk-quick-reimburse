@@ -325,7 +325,7 @@ export function SummaryTab({ allLocalItems }: SummaryTabProps) {
         </div>
 
         <div className="relative z-10 mt-3 flex items-center justify-between text-[10.5px] text-[#8C98AC]">
-          <span>原图分辨率无损嵌入 F 列</span>
+          <span>右侧按申请人横向排布无损原图</span>
           <span>自动带 SUM 汇总公式</span>
         </div>
       </section>

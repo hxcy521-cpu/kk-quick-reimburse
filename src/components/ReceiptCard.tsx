@@ -85,7 +85,13 @@ export function ReceiptCard({
               请手动核对
             </span>
           )}
-          {item.ocrStatus === 'done' && item.imageWidth > 0 && (
+          {item.ocrStatus === 'done' && item.imageBlob && item.amount === 0 && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700">
+              <AlertCircle className="h-3 w-3" />
+              未识出金额
+            </span>
+          )}
+          {item.ocrStatus === 'done' && item.imageWidth > 0 && item.amount > 0 && (
             <span className="micro-label">
               原图 {item.imageWidth}×{item.imageHeight}
             </span>
