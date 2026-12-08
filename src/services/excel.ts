@@ -6,9 +6,12 @@ const DATA_ROW_HEIGHT_PT = 24;
 const PROOFS_PER_ROW = 8;
 const PROOF_START_COL_0 = 6; // 0-based index 6 = Column G (Col F is a narrow spacer)
 const PROOF_COL_WIDTH = 22; // ~160px wide so captions like "程阳 #1 · ¥255.50" never clip
-const PROOF_IMAGE_ROWS = 9; // 9 * 24pt = 216pt (~260–288px) — generous clearance above caption row on all DPIs
-const PROOF_BOX_MAX_W_PX = 136;
-const PROOF_BOX_MAX_H_PX = 185;
+const PROOF_CELL_W_PX = 160;
+const PROOF_IMAGE_ROWS = 9; // 9 * 24pt = 216pt (~240–288px) — generous clearance above caption row on all DPIs
+const PROOF_CELL_H_PX = 240;
+const PROOF_BOX_MAX_W_PX = 140;
+const PROOF_BOX_MAX_H_PX = 200;
+const EMU_PER_PX = 9525;
 
 const THIN_BORDER: Partial<ExcelJS.Borders> = {
   top: { style: 'thin', color: { argb: 'FFE2E8F0' } },
@@ -270,6 +273,7 @@ async function placeHorizontalProofBands(
   for (let offset = 0; offset < proofs.length; offset += PROOFS_PER_ROW) {
     const band = proofs.slice(offset, offset + PROOFS_PER_ROW);
     const imgStartRow = currentRow;
+    const imgEndRow = imgStartRow + PROOF_IMAGE_ROWS - 1;
     const captionRow = imgStartRow + PROOF_IMAGE_ROWS;
 
     ensureCompactRowHeights(sheet, imgStartRow, captionRow);
@@ -277,16 +281,24 @@ async function placeHorizontalProofBands(
     const capRowObj = sheet.getRow(captionRow);
     capRowObj.height = DATA_ROW_HEIGHT_PT;
     for (let slot = 0; slot < PROOFS_PER_ROW; slot++) {
-      const cell = capRowObj.getCell(PROOF_START_COL_0 + 1 + slot);
+      const col1Based = PROOF_START_COL_0 + 1 + slot;
+      const cell = capRowObj.getCell(col1Based);
       cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEFF6FF' } };
       cell.font = { name: '微软雅黑', size: 9.5, bold: true, color: { argb: 'FF1677FF' } };
       cell.alignment = { vertical: 'middle', horizontal: 'center' };
+      cell.border = THIN_BORDER;
     }
 
     for (let slot = 0; slot < band.length; slot++) {
       const entry = band[slot];
       const col1Based = PROOF_START_COL_0 + 1 + slot;
       capRowObj.getCell(col1Based).value = entry.caption;
+
+      // Merge the 9-row image slot into one clean white framed cell (no gridlines behind image)
+      sheet.mergeCells(imgStartRow, col1Based, imgEndRow, col1Based);
+      const mergedCell = sheet.getRow(imgStartRow).getCell(col1Based);
+      mergedCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFFFFF' } };
+      mergedCell.border = THIN_BORDER;
 
       if (!entry.item.imageBlob) continue;
       const prepared = await prepareLosslessExcelImage(
@@ -307,11 +319,16 @@ async function placeHorizontalProofBands(
         PROOF_BOX_MAX_H_PX
       );
 
+      const padLeftPx = Math.max(6, Math.round((PROOF_CELL_W_PX - display.width) / 2));
+      const padTopPx = Math.max(8, Math.round((PROOF_CELL_H_PX - display.height) / 2));
+
       sheet.addImage(imageId, {
         tl: {
-          col: PROOF_START_COL_0 + slot + 0.12,
-          row: imgStartRow - 1 + 0.2,
-        },
+          nativeCol: PROOF_START_COL_0 + slot,
+          nativeColOff: padLeftPx * EMU_PER_PX,
+          nativeRow: imgStartRow - 1,
+          nativeRowOff: padTopPx * EMU_PER_PX,
+        } as unknown as ExcelJS.Anchor,
         ext: {
           width: display.width,
           height: display.height,
@@ -404,7 +421,7 @@ export async function exportSingleApplicantExcel(
     items.length > 0
       ? { formula: `SUM(C${dataStartRow}:C${dataEndRow})`, result: Math.round(subtotal * 100) / 100 }
       : 0,
-    applicant,
+    '',
     false
   );
 
@@ -491,7 +508,7 @@ export async function exportMasterSummaryExcel(
       leftRow,
       '小写金额合计：',
       { formula: `SUM(C${startRow}:C${endRow})`, result: roundedGroupTotal },
-      group.applicant,
+      '',
       false
     );
     subtotalCells.push(`C${leftRow}`);
