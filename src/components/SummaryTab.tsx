@@ -56,7 +56,7 @@ export function SummaryTab({ allLocalItems }: SummaryTabProps) {
       }
       setImportedSheets((prev) => [...prev, ...parsed]);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : '导入 Excel 失败，请确认文件格式为 .xlsx');
+      setErrorMsg(err instanceof Error ? err.message : '导入表格失败，请确认选择的是 Excel 报销表');
     } finally {
       setImporting(false);
       if (fileInputRef.current) {
@@ -110,7 +110,7 @@ export function SummaryTab({ allLocalItems }: SummaryTabProps) {
         <div className="relative z-10 max-w-[235px]">
           <div className="mb-3 inline-flex items-center gap-1.5 rounded-full bg-[rgba(22,119,255,0.07)] px-2.5 py-1 text-[11.5px] font-semibold text-[#1677FF]">
             <span className="live-dot" />
-            多人汇总 · 自动含公式
+            多人汇总 · 自动算合计
           </div>
 
           <div className="flex items-baseline gap-0.5 leading-none">
@@ -150,9 +150,9 @@ export function SummaryTab({ allLocalItems }: SummaryTabProps) {
       <section className="border-b border-[#EAEFF6] px-6 py-4">
         <div className="mb-3 flex items-center justify-between">
           <div>
-            <span className="micro-label">IMPORT XLSX</span>
+            <span className="text-[11px] font-medium text-[#8C98AC]">第一步</span>
             <h2 className="mt-0.5 text-[13.5px] font-semibold text-[#0B1220]">
-              导入他人单人报销表
+              导入他人报销表
             </h2>
           </div>
           <span className="rounded-full bg-[rgba(22,119,255,0.07)] px-2.5 py-0.5 text-[11px] font-semibold text-[#1677FF]">
@@ -178,12 +178,12 @@ export function SummaryTab({ allLocalItems }: SummaryTabProps) {
           {importing ? (
             <>
               <Loader2 className="h-4 w-4 animate-spin" />
-              正在解析表格与无损原图...
+              正在读取表格与高清原图...
             </>
           ) : (
             <>
               <Upload className="h-4 w-4" />
-              选择多份单人 .xlsx 文件合并
+              选择多份个人报销表合并
             </>
           )}
         </button>
@@ -231,7 +231,7 @@ export function SummaryTab({ allLocalItems }: SummaryTabProps) {
       <section className="border-b border-[#EAEFF6] px-6 py-4">
         <div className="mb-3 flex items-center justify-between">
           <div>
-            <span className="micro-label">LOCAL RECORDS</span>
+            <span className="text-[11px] font-medium text-[#8C98AC]">第二步</span>
             <h2 className="mt-0.5 text-[13.5px] font-semibold text-[#0B1220]">
               本机已录入申请人
             </h2>
@@ -241,7 +241,7 @@ export function SummaryTab({ allLocalItems }: SummaryTabProps) {
 
         {localGroups.length === 0 ? (
           <p className="py-3 text-[12px] text-[#8C98AC]">
-            本机暂无个人记录（可直接上传他人的 .xlsx 文件合并）
+            本机暂无个人记录（可直接导入他人的报销表合并）
           </p>
         ) : (
           <div className="divide-y divide-[#F1F5FA] border-t border-[#F1F5FA]">
@@ -325,8 +325,8 @@ export function SummaryTab({ allLocalItems }: SummaryTabProps) {
         </div>
 
         <div className="relative z-10 mt-3 flex items-center justify-between text-[10.5px] text-[#8C98AC]">
-          <span>右侧按申请人横向排布无损原图</span>
-          <span>自动带 SUM 汇总公式</span>
+          <span>右侧按人横向排图 · 保留高清原图</span>
+          <span>小计与总计自动算好</span>
         </div>
       </section>
     </div>

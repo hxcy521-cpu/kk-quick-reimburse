@@ -5,10 +5,10 @@ import { getImageDimensions } from './ocr';
 const DATA_ROW_HEIGHT_PT = 24;
 const PROOFS_PER_ROW = 8;
 const PROOF_START_COL_0 = 6; // 0-based index 6 = Column G (Col F is a narrow spacer)
-const PROOF_COL_WIDTH = 20; // ~145px wide
-const PROOF_IMAGE_ROWS = 7; // 7 * 24pt = 168pt (~224px tall)
-const PROOF_BOX_MAX_W_PX = 130;
-const PROOF_BOX_MAX_H_PX = 206;
+const PROOF_COL_WIDTH = 22; // ~160px wide so captions like "程阳 #1 · ¥255.50" never clip
+const PROOF_IMAGE_ROWS = 9; // 9 * 24pt = 216pt (~260–288px) — generous clearance above caption row on all DPIs
+const PROOF_BOX_MAX_W_PX = 136;
+const PROOF_BOX_MAX_H_PX = 185;
 
 const THIN_BORDER: Partial<ExcelJS.Borders> = {
   top: { style: 'thin', color: { argb: 'FFE2E8F0' } },
@@ -16,6 +16,17 @@ const THIN_BORDER: Partial<ExcelJS.Borders> = {
   bottom: { style: 'thin', color: { argb: 'FFE2E8F0' } },
   right: { style: 'thin', color: { argb: 'FFE2E8F0' } },
 };
+
+/**
+ * Estimate visual character width in Excel units (CJK/full-width = 2.1, ASCII = 1.1).
+ */
+function calcDisplayWidth(text: string): number {
+  let w = 0;
+  for (const ch of text) {
+    w += ch.charCodeAt(0) > 127 ? 2.1 : 1.1;
+  }
+  return w;
+}
 
 /**
  * Prepare lossless image buffer for ExcelJS.
@@ -76,19 +87,51 @@ function fitInBox(imgW: number, imgH: number, maxW: number, maxH: number): { wid
   };
 }
 
-function setupColumns(sheet: ExcelJS.Worksheet) {
+function setupColumns(
+  sheet: ExcelJS.Worksheet,
+  allItems: ReimbursementItem[],
+  applicants: string[]
+) {
+  let maxPeopleW = 14;
+  let maxNoteW = 20;
+  let maxAmountW = 13;
+
+  for (const name of applicants) {
+    maxPeopleW = Math.max(maxPeopleW, Math.ceil(calcDisplayWidth(name)) + 4);
+  }
+
+  for (const item of allItems) {
+    if (item.people) {
+      maxPeopleW = Math.max(maxPeopleW, Math.ceil(calcDisplayWidth(item.people)) + 4);
+    }
+    if (item.note) {
+      maxNoteW = Math.max(maxNoteW, Math.ceil(calcDisplayWidth(item.note)) + 4);
+    }
+    const amtStr = (Number(item.amount) || 0).toLocaleString('en-US', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    });
+    maxAmountW = Math.max(maxAmountW, Math.ceil(calcDisplayWidth(amtStr)) + 4);
+  }
+
+  const peopleColW = Math.min(34, Math.max(14, maxPeopleW));
+  const noteColW = Math.min(38, Math.max(20, maxNoteW));
+  const amountColW = Math.min(18, Math.max(13, maxAmountW));
+
   const cols: Partial<ExcelJS.Column>[] = [
-    { key: 'seq', width: 11 }, // A
+    { key: 'seq', width: 18 }, // A — fits "小写金额合计：" with generous breathing room
     { key: 'date', width: 14 }, // B
-    { key: 'amount', width: 13 }, // C
-    { key: 'people', width: 14 }, // D
-    { key: 'note', width: 22 }, // E
+    { key: 'amount', width: amountColW }, // C
+    { key: 'people', width: peopleColW }, // D — auto-fit for multiple people
+    { key: 'note', width: noteColW }, // E — auto-fit for notes
     { key: 'spacer', width: 3 }, // F (clean visual gap)
   ];
   for (let i = 0; i < PROOFS_PER_ROW; i++) {
     cols.push({ key: `proof_${i + 1}`, width: PROOF_COL_WIDTH }); // G..N
   }
   sheet.columns = cols;
+
+  return { peopleColW, noteColW };
 }
 
 function styleLeftHeaderRow(sheet: ExcelJS.Worksheet, rowNum: number) {
@@ -112,10 +155,17 @@ function writeLeftDataRow(
   date: string,
   amount: number,
   people: string,
-  note: string
+  note: string,
+  colWidths: { peopleColW: number; noteColW: number }
 ) {
   const row = sheet.getRow(rowNum);
-  row.height = DATA_ROW_HEIGHT_PT;
+
+  // Auto-adjust row height if people or note wraps across multiple lines
+  const peopleLines = Math.max(1, Math.ceil(calcDisplayWidth(people) / Math.max(8, colWidths.peopleColW - 2)));
+  const noteLines = Math.max(1, Math.ceil(calcDisplayWidth(note) / Math.max(10, colWidths.noteColW - 2)));
+  const maxLines = Math.max(peopleLines, noteLines);
+  row.height = Math.max(DATA_ROW_HEIGHT_PT, maxLines * 17 + 8);
+
   const values = [seq, date, amount, people, note];
   values.forEach((val, i) => {
     const cell = row.getCell(i + 1);
@@ -125,6 +175,8 @@ function writeLeftDataRow(
     if (i === 2) {
       cell.numFmt = '#,##0.00';
       cell.alignment = { vertical: 'middle', horizontal: 'right' };
+    } else if (i === 3) {
+      cell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
     } else if (i === 4) {
       cell.alignment = { vertical: 'middle', horizontal: 'left', wrapText: true };
     } else {
@@ -165,13 +217,12 @@ function writeLeftSubtotalRow(
     } else if (i === 0) {
       cell.alignment = { vertical: 'middle', horizontal: 'left' };
     } else {
-      cell.alignment = { vertical: 'middle', horizontal: 'center' };
+      cell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
     }
   });
 }
 
 function setupRightProofHeader(sheet: ExcelJS.Worksheet, subtitle: string) {
-  // G1:N1 Proof Wall Title
   sheet.mergeCells('G1:N1');
   const proofTitle = sheet.getCell('G1');
   proofTitle.value = '付款凭证 / PAYMENT PROOFS';
@@ -179,7 +230,6 @@ function setupRightProofHeader(sheet: ExcelJS.Worksheet, subtitle: string) {
   proofTitle.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0958D9' } };
   proofTitle.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
 
-  // G2:N2 Subtitle
   sheet.mergeCells('G2:N2');
   const proofSub = sheet.getCell('G2');
   proofSub.value = subtitle;
@@ -205,7 +255,7 @@ interface ProofEntry {
 /**
  * Place proof images horizontally (up to 8 per band) starting at `startRow` in Columns G..N,
  * with a crisp light-blue caption bar directly beneath each image.
- * Returns the next available row number below the placed proof bands.
+ * Uses 9 rows (~260-288px) for max 185px image height so the caption bar is NEVER overlapped on any DPI.
  */
 async function placeHorizontalProofBands(
   workbook: ExcelJS.Workbook,
@@ -222,10 +272,8 @@ async function placeHorizontalProofBands(
     const imgStartRow = currentRow;
     const captionRow = imgStartRow + PROOF_IMAGE_ROWS;
 
-    // Ensure all rows in this band have standard compact height so the image area is ~224px tall
     ensureCompactRowHeights(sheet, imgStartRow, captionRow);
 
-    // Style the caption bar across G..N
     const capRowObj = sheet.getRow(captionRow);
     capRowObj.height = DATA_ROW_HEIGHT_PT;
     for (let slot = 0; slot < PROOFS_PER_ROW; slot++) {
@@ -259,11 +307,10 @@ async function placeHorizontalProofBands(
         PROOF_BOX_MAX_H_PX
       );
 
-      // Anchor cleanly inside Column (G + slot) at row imgStartRow (0-based = imgStartRow - 1)
       sheet.addImage(imageId, {
         tl: {
-          col: PROOF_START_COL_0 + slot + 0.08,
-          row: imgStartRow - 1 + 0.25,
+          col: PROOF_START_COL_0 + slot + 0.12,
+          row: imgStartRow - 1 + 0.2,
         },
         ext: {
           width: display.width,
@@ -273,7 +320,6 @@ async function placeHorizontalProofBands(
       });
     }
 
-    // Leave 1 blank row below caption before next band
     currentRow = captionRow + 2;
   }
 
@@ -298,9 +344,8 @@ export async function exportSingleApplicantExcel(
   workbook.created = new Date();
 
   const sheet = workbook.addWorksheet('餐费报销明细表');
-  setupColumns(sheet);
+  const colWidths = setupColumns(sheet, items, [applicant]);
 
-  // Row 1: Left Title (A1:E1)
   sheet.mergeCells('A1:E1');
   const titleCell = sheet.getCell('A1');
   titleCell.value = '餐费报销明细表';
@@ -308,7 +353,6 @@ export async function exportSingleApplicantExcel(
   titleCell.alignment = { vertical: 'middle', horizontal: 'center' };
   sheet.getRow(1).height = 34;
 
-  // Row 2: Applicant Info (A2:E2)
   sheet.mergeCells('A2:E2');
   const applicantCell = sheet.getCell('A2');
   applicantCell.value = `申请人：${applicant}`;
@@ -317,13 +361,11 @@ export async function exportSingleApplicantExcel(
   applicantCell.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
   sheet.getRow(2).height = 24;
 
-  // Right Proof Wall Header (G1:N2)
   setupRightProofHeader(
     sheet,
     `每排最多 ${PROOFS_PER_ROW} 张 · 按序号横向排布 · 原图分辨率无损保留`
   );
 
-  // Row 3: Left Table Header
   styleLeftHeaderRow(sheet, 3);
 
   const dataStartRow = 4;
@@ -342,7 +384,8 @@ export async function exportSingleApplicantExcel(
       item.date || '',
       amt,
       item.people || applicant,
-      item.note || ''
+      item.note || '',
+      colWidths
     );
     if (item.imageBlob) {
       proofEntries.push({
@@ -365,7 +408,6 @@ export async function exportSingleApplicantExcel(
     false
   );
 
-  // Place horizontal proof wall on the right starting at Row 3
   await placeHorizontalProofBands(workbook, sheet, proofEntries, 3);
 
   const buffer = await workbook.xlsx.writeBuffer();
@@ -384,9 +426,13 @@ export async function exportMasterSummaryExcel(
   workbook.created = new Date();
 
   const sheet = workbook.addWorksheet('餐费报销汇总表');
-  setupColumns(sheet);
+  const flatItems = groups.flatMap((g) => g.items);
+  const colWidths = setupColumns(
+    sheet,
+    flatItems,
+    groups.map((g) => g.applicant)
+  );
 
-  // Row 1: Left Title (A1:E1)
   sheet.mergeCells('A1:E1');
   const titleCell = sheet.getCell('A1');
   titleCell.value = '餐费报销明细表';
@@ -394,10 +440,8 @@ export async function exportMasterSummaryExcel(
   titleCell.alignment = { vertical: 'middle', horizontal: 'center' };
   sheet.getRow(1).height = 34;
 
-  // Row 2: Left Table Header (aligns directly with master template)
   styleLeftHeaderRow(sheet, 2);
 
-  // Right Proof Wall Header (G1:N2)
   setupRightProofHeader(
     sheet,
     `按申请人分段 · 每排最多 ${PROOFS_PER_ROW} 张 · 原图分辨率无损保留`
@@ -426,7 +470,8 @@ export async function exportMasterSummaryExcel(
         item.date || '',
         amt,
         item.people || group.applicant,
-        item.note || ''
+        item.note || '',
+        colWidths
       );
       if (item.imageBlob) {
         proofEntries.push({
@@ -452,7 +497,6 @@ export async function exportMasterSummaryExcel(
     subtotalCells.push(`C${leftRow}`);
     leftRow++;
 
-    // Right side: Applicant Proof Banner + Horizontal Proof Bands
     if (proofEntries.length > 0) {
       ensureCompactRowHeights(sheet, rightRow, rightRow);
       sheet.mergeCells(rightRow, PROOF_START_COL_0 + 1, rightRow, PROOF_START_COL_0 + PROOFS_PER_ROW);
@@ -546,7 +590,6 @@ export async function importApplicantExcel(file: File): Promise<ImportedApplican
     }
   }
 
-  // Extract images: map either by sequence number (from horizontal proof wall caption) or by row number (legacy Col F)
   const seqImageMap = new Map<number, { blob: Blob; mime: string }>();
   const rowImageMap = new Map<number, { blob: Blob; mime: string }>();
   const orderedGalleryImages: Array<{ row: number; col: number; blob: Blob; mime: string }> = [];
@@ -572,9 +615,8 @@ export async function importApplicantExcel(file: File): Promise<ImportedApplican
     const excelCol = Math.floor(tlCol0) + 1;
 
     if (tlCol0 >= PROOF_START_COL_0) {
-      // New horizontal proof wall: look downward in this column for caption "第N笔" or "#N"
       let matchedSeq: number | null = null;
-      for (let scanR = excelRow; scanR <= Math.min(sheet.rowCount, excelRow + 12); scanR++) {
+      for (let scanR = excelRow; scanR <= Math.min(sheet.rowCount, excelRow + 14); scanR++) {
         const cap = getCellText(sheet.getRow(scanR).getCell(excelCol));
         const m = cap.match(/(?:第(\d+)笔|#(\d+))/);
         if (m) {

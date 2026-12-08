@@ -7,9 +7,11 @@ import {
   Loader2,
   Plus,
   ReceiptText,
+  RefreshCw,
   Smartphone,
   Trash2,
 } from 'lucide-react';
+import { registerSW } from 'virtual:pwa-register';
 import type { ReimbursementItem } from './types';
 import {
   clearApplicantItems,
@@ -53,6 +55,8 @@ export default function App() {
 
   const [installOpen, setInstallOpen] = useState(false);
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+  const [needUpdate, setNeedUpdate] = useState(false);
+  const updateSwRef = useRef<((reloadPage?: boolean) => Promise<void>) | null>(null);
 
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const galleryInputRef = useRef<HTMLInputElement>(null);
@@ -93,6 +97,31 @@ export default function App() {
     };
     window.addEventListener('beforeinstallprompt', handler);
     return () => window.removeEventListener('beforeinstallprompt', handler);
+  }, []);
+
+  // Register PWA Service Worker in prompt mode & check for updates when returning to the app
+  useEffect(() => {
+    let swReg: ServiceWorkerRegistration | undefined;
+    const updateSW = registerSW({
+      immediate: true,
+      onNeedRefresh() {
+        setNeedUpdate(true);
+      },
+      onRegisteredSW(_swUrl, registration) {
+        swReg = registration;
+      },
+    });
+    updateSwRef.current = updateSW;
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        swReg?.update().catch(() => {});
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
   }, []);
 
   useEffect(() => {
@@ -341,6 +370,23 @@ export default function App() {
             存到主屏
           </button>
         </div>
+
+        {/* Manual Update Reminder Banner */}
+        {needUpdate && (
+          <div className="flex items-center justify-between gap-2 border-t border-[#DBEAFE] bg-[#EFF6FF] px-6 py-2">
+            <span className="text-[11.5px] font-medium text-[#0958D9]">
+              发现新版本，点击刷新即可使用最新功能
+            </span>
+            <button
+              type="button"
+              onClick={() => updateSwRef.current?.(true)}
+              className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#1677FF] px-3 py-1 text-[11px] font-semibold text-white active:bg-[#0958D9]"
+            >
+              <RefreshCw className="h-3 w-3" />
+              立即更新
+            </button>
+          </div>
+        )}
       </header>
 
       {/* Main Content */}
@@ -375,7 +421,7 @@ export default function App() {
               <div className="relative z-10 max-w-[228px]">
                 <div className="mb-3 inline-flex items-center gap-1.5 rounded-full bg-[rgba(22,119,255,0.07)] px-2.5 py-1 text-[11.5px] font-semibold text-[#1677FF]">
                   <span className="live-dot" />
-                  {ocrBanner ? `识图中 · ${ocrBanner.progress}%` : '本地 OCR 就绪'}
+                  {ocrBanner ? `正在识别 · ${ocrBanner.progress}%` : '随时可录票'}
                 </div>
 
                 <div className="flex items-baseline gap-0.5 leading-none">
@@ -386,14 +432,14 @@ export default function App() {
                 </div>
 
                 <div className="mt-1.5 text-[12px] font-medium text-[#1677FF]">
-                  {currentItems.length} 笔明细 · {photoCount} 张无损原图
+                  {currentItems.length} 笔明细 · {photoCount} 张高清原图
                 </div>
 
                 <div className="mt-2.5 text-[13px] font-semibold text-[#0B1220]">
                   {trimmedApplicant ? `申请人：${trimmedApplicant}` : '请先在下方填写申请人'}
                 </div>
                 <p className="mt-1 text-[11px] leading-[1.45] text-[#8C98AC]">
-                  纯前端本地存储 · 导出单人表后可汇总大表
+                  记录自动保存在本机 · 导出后可发给财务汇总
                 </p>
               </div>
 
@@ -411,7 +457,7 @@ export default function App() {
             <section className="grid grid-cols-2 border-b border-[#EAEFF6] px-6 py-4">
               {/* Left: Applicant */}
               <div className="flex flex-col justify-between border-r border-[#F1F5FA] pr-3.5">
-                <span className="micro-label">APPLICANT · 申请人</span>
+                <span className="text-[11px] font-medium text-[#8C98AC]">报销申请人</span>
                 <input
                   type="text"
                   list="saved-applicants-list"
@@ -452,7 +498,7 @@ export default function App() {
               {/* Right: Capture Actions */}
               <div className="flex flex-col justify-between pl-3.5">
                 <div className="flex items-center justify-between">
-                  <span className="micro-label">CAPTURE · 录票</span>
+                  <span className="text-[11px] font-medium text-[#8C98AC]">录入凭证</span>
                   <button
                     type="button"
                     onClick={handleAddManualItem}
@@ -515,13 +561,13 @@ export default function App() {
                   {trimmedApplicant ? '暂无餐费凭证' : '先填写左侧「申请人」姓名'}
                 </p>
                 <p className="mt-1 text-[11.5px] leading-relaxed text-[#8C98AC]">
-                  点击「拍照」或「相册」选图，本地自动提取金额与日期，原图无损嵌入右侧单元格。
+                  点击「拍照」或「相册」选图，自动识别金额与日期，导出表格时自动附带高清原图。
                 </p>
               </section>
             ) : (
               <div>
                 <div className="flex items-center justify-between border-b border-[#F1F5FA] bg-[#F7F9FC]/60 px-6 py-2">
-                  <span className="micro-label">ITEMS · 报销明细 ({currentItems.length})</span>
+                  <span className="text-[11px] font-medium text-[#8C98AC]">报销明细（{currentItems.length} 笔）</span>
                   <button
                     type="button"
                     onClick={handleClearCurrent}
@@ -594,7 +640,7 @@ export default function App() {
               </div>
 
               <div className="relative z-10 mt-3 flex items-center justify-between text-[10.5px] text-[#8C98AC]">
-                <span>右侧横向凭证墙 · 保持原图分辨率</span>
+                <span>右侧横向排图 · 保留高清原图</span>
                 <span>可直接发给汇总人合并</span>
               </div>
             </section>
@@ -661,8 +707,8 @@ export default function App() {
                   <div className="text-[14px] font-semibold text-[#0B1220]">原图凭证预览</div>
                   <div className="text-[11px] text-[#8C98AC]">
                     {previewItem.imageWidth > 0
-                      ? `${previewItem.imageWidth} × ${previewItem.imageHeight} px · 无损原图`
-                      : '无损原图'}
+                      ? `${previewItem.imageWidth} × ${previewItem.imageHeight} px · 高清原图`
+                      : '高清原图'}
                   </div>
                 </div>
               </div>
@@ -687,7 +733,7 @@ export default function App() {
             {previewItem.ocrRawText && (
               <details className="rounded-xl bg-[#F7F9FC] px-3 py-2 text-[11.5px] text-[#4E5B70]">
                 <summary className="cursor-pointer font-semibold text-[#0B1220]">
-                  查看 OCR 识别原文
+                  查看识别出的文字
                 </summary>
                 <pre className="mt-1.5 max-h-24 overflow-auto whitespace-pre-wrap text-[11px] text-[#4E5B70]">
                   {previewItem.ocrRawText}

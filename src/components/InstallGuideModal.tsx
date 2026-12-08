@@ -34,7 +34,7 @@ export function InstallGuideModal({
             <div>
               <div className="text-[15px] font-semibold text-[#0B1220]">添加到手机主屏幕</div>
               <div className="mt-0.5 text-[11.5px] text-[#8C98AC]">
-                KINGKONG · 全屏 App 模式运行
+                像手机 App 一样全屏打开使用
               </div>
             </div>
           </div>

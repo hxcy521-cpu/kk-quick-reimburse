@@ -76,7 +76,7 @@ export function ReceiptCard({
           {item.ocrStatus === 'processing' && (
             <span className="inline-flex items-center gap-1 rounded-full bg-[rgba(22,119,255,0.07)] px-2 py-0.5 text-[11px] font-medium text-[#1677FF]">
               <Loader2 className="h-3 w-3 animate-spin" />
-              本地识图中
+              正在识别...
             </span>
           )}
           {item.ocrStatus === 'error' && (
@@ -92,8 +92,8 @@ export function ReceiptCard({
             </span>
           )}
           {item.ocrStatus === 'done' && item.imageWidth > 0 && item.amount > 0 && (
-            <span className="micro-label">
-              原图 {item.imageWidth}×{item.imageHeight}
+            <span className="text-[11px] font-medium text-[#8C98AC]">
+              高清原图
             </span>
           )}
         </div>

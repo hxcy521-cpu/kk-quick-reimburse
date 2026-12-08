@@ -10,11 +10,11 @@ function createLogger() {
     if (!progressListener) return;
     const pct = Math.round((m.progress || 0) * 100);
     if (m.status === 'loading tesseract core') {
-      progressListener('正在加载 OCR 引擎...', pct);
+      progressListener('正在准备识图功能...', pct);
     } else if (m.status === 'initializing tesseract') {
-      progressListener('正在初始化识别引擎...', pct);
+      progressListener('正在准备识图功能...', pct);
     } else if (m.status === 'loading language traineddata') {
-      progressListener('首次使用：正在缓存识别模型...', pct);
+      progressListener('首次使用，正在加载识图组件...', pct);
     } else if (m.status === 'recognizing text') {
       progressListener('正在识别金额与日期...', pct);
     }
