@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Camera,
+  ChevronDown,
   Download,
+  FolderOpen,
   Images,
   Layers,
   Loader2,
@@ -12,15 +14,22 @@ import {
   Trash2,
 } from 'lucide-react';
 import { registerSW } from 'virtual:pwa-register';
-import type { ReimbursementItem } from './types';
+import type { ProjectFolder, ReimbursementItem } from './types';
 import {
-  clearApplicantItems,
+  clearProjectApplicantItems,
+  clearProjectItems,
+  DEFAULT_PROJECT_ID,
+  DEFAULT_PROJECT_NAME,
   deleteItem,
   getAllItems,
   getCurrentApplicant,
+  getCurrentProjectId,
+  getProjects,
   getSavedApplicants,
   saveItem,
+  saveProjects,
   setCurrentApplicant,
+  setCurrentProjectId,
 } from './db/storage';
 import {
   formatDateFromTimestamp,
@@ -31,6 +40,7 @@ import { exportSingleApplicantExcel, shareOrDownloadExcel } from './services/exc
 import { ReceiptCard } from './components/ReceiptCard';
 import { SummaryTab } from './components/SummaryTab';
 import { InstallGuideModal } from './components/InstallGuideModal';
+import { ProjectModal } from './components/ProjectModal';
 
 type ActiveTab = 'personal' | 'summary';
 
@@ -41,6 +51,12 @@ interface BeforeInstallPromptEvent extends Event {
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('personal');
+  const [projects, setProjects] = useState<ProjectFolder[]>([
+    { id: DEFAULT_PROJECT_ID, name: DEFAULT_PROJECT_NAME, createdAt: Date.now() },
+  ]);
+  const [currentProjectId, setCurrentProjectIdState] = useState<string>(DEFAULT_PROJECT_ID);
+  const [projectModalOpen, setProjectModalOpen] = useState(false);
+
   const [applicant, setApplicant] = useState<string>('');
   const [savedApplicants, setSavedApplicants] = useState<string[]>([]);
   const [allItems, setAllItems] = useState<ReimbursementItem[]>([]);
@@ -72,12 +88,16 @@ export default function App() {
     let mounted = true;
     (async () => {
       try {
-        const [cur, applicants, items] = await Promise.all([
+        const [projList, curProjId, cur, applicants, items] = await Promise.all([
+          getProjects(),
+          getCurrentProjectId(),
           getCurrentApplicant(),
           getSavedApplicants(),
           getAllItems(),
         ]);
         if (!mounted) return;
+        setProjects(projList);
+        setCurrentProjectIdState(curProjId);
         setApplicant(cur);
         setSavedApplicants(applicants);
         setAllItems(items);
@@ -134,12 +154,23 @@ export default function App() {
     return () => URL.revokeObjectURL(url);
   }, [previewItem]);
 
+  const currentProject = useMemo(
+    () => projects.find((p) => p.id === currentProjectId) ?? projects[0],
+    [projects, currentProjectId]
+  );
+  const currentProjectName = currentProject?.name || DEFAULT_PROJECT_NAME;
+
+  const projectItems = useMemo(
+    () => allItems.filter((item) => item.projectId === currentProjectId),
+    [allItems, currentProjectId]
+  );
+
   const trimmedApplicant = applicant.trim();
 
   const currentItems = useMemo(() => {
     if (!trimmedApplicant) return [];
-    return allItems.filter((item) => item.applicant === trimmedApplicant);
-  }, [allItems, trimmedApplicant]);
+    return projectItems.filter((item) => item.applicant === trimmedApplicant);
+  }, [projectItems, trimmedApplicant]);
 
   const currentTotal = useMemo(() => {
     const sum = currentItems.reduce((acc, item) => acc + (Number(item.amount) || 0), 0);
@@ -150,6 +181,56 @@ export default function App() {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   });
+
+  const handleSelectProject = async (projectId: string) => {
+    setCurrentProjectIdState(projectId);
+    await setCurrentProjectId(projectId);
+  };
+
+  const handleCreateProject = async (name: string) => {
+    const folder: ProjectFolder = {
+      id: `proj-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      name,
+      createdAt: Date.now(),
+    };
+    const next = [folder, ...projects];
+    setProjects(next);
+    await saveProjects(next);
+    setCurrentProjectIdState(folder.id);
+    await setCurrentProjectId(folder.id);
+    showToast(`已新建并切换到「${name}」`);
+  };
+
+  const handleRenameProject = async (projectId: string, newName: string) => {
+    const next = projects.map((p) => (p.id === projectId ? { ...p, name: newName } : p));
+    setProjects(next);
+    await saveProjects(next);
+    showToast(`项目名称已更新为「${newName}」`);
+  };
+
+  const handleDeleteProject = async (projectId: string) => {
+    const target = projects.find((p) => p.id === projectId);
+    if (!target || projects.length <= 1) return;
+    const count = allItems.filter((i) => i.projectId === projectId).length;
+    const msg =
+      count > 0
+        ? `确定删除项目夹「${target.name}」吗？其中的 ${count} 笔记录也会一并清空。`
+        : `确定删除空项目夹「${target.name}」吗？`;
+    if (!window.confirm(msg)) return;
+
+    await clearProjectItems(projectId);
+    const nextProjects = projects.filter((p) => p.id !== projectId);
+    setProjects(nextProjects);
+    await saveProjects(nextProjects);
+    setAllItems((prev) => prev.filter((i) => i.projectId !== projectId));
+
+    if (currentProjectId === projectId) {
+      const fallbackId = nextProjects[0].id;
+      setCurrentProjectIdState(fallbackId);
+      await setCurrentProjectId(fallbackId);
+    }
+    showToast(`已删除项目夹「${target.name}」`);
+  };
 
   const handleApplicantChange = async (value: string, remember = false) => {
     setApplicant(value);
@@ -190,6 +271,7 @@ export default function App() {
       const fallbackDate = formatDateFromTimestamp(file.lastModified || Date.now());
       const item: ReimbursementItem = {
         id: `item-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 7)}`,
+        projectId: currentProjectId,
         applicant: activeApplicant,
         date: fallbackDate,
         amount: 0,
@@ -248,6 +330,7 @@ export default function App() {
     const baseOrder = allItems.length > 0 ? Math.max(...allItems.map((i) => i.sortOrder)) + 1 : 1;
     const item: ReimbursementItem = {
       id: `item-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      projectId: currentProjectId,
       applicant: activeApplicant,
       date: formatDateFromTimestamp(Date.now()),
       amount: 0,
@@ -306,28 +389,38 @@ export default function App() {
 
   const handleClearCurrent = async () => {
     if (!trimmedApplicant || currentItems.length === 0) return;
-    if (!window.confirm(`确定清空「${trimmedApplicant}」的 ${currentItems.length} 条报销记录吗？`)) {
+    if (
+      !window.confirm(
+        `确定清空「${currentProjectName}」中「${trimmedApplicant}」的 ${currentItems.length} 笔报销记录吗？`
+      )
+    ) {
       return;
     }
-    await clearApplicantItems(trimmedApplicant);
-    setAllItems((prev) => prev.filter((x) => x.applicant !== trimmedApplicant));
-    showToast(`已清空 ${trimmedApplicant} 的记录`);
+    await clearProjectApplicantItems(currentProjectId, trimmedApplicant);
+    setAllItems((prev) =>
+      prev.filter((x) => !(x.projectId === currentProjectId && x.applicant === trimmedApplicant))
+    );
+    showToast(`已清空「${trimmedApplicant}」在本项目的记录`);
   };
 
   const handleExportSingle = async () => {
     const activeApplicant = ensureApplicantReady();
     if (!activeApplicant) return;
     if (currentItems.length === 0) {
-      showToast('当前申请人还没有报销记录');
+      showToast('当前项目夹下还没有报销记录');
       return;
     }
     setExporting(true);
     try {
-      const { blob, fileName } = await exportSingleApplicantExcel(activeApplicant, currentItems);
+      const { blob, fileName } = await exportSingleApplicantExcel(
+        activeApplicant,
+        currentItems,
+        currentProjectName
+      );
       const outcome = await shareOrDownloadExcel(
         blob,
         fileName,
-        `${activeApplicant}的餐费报销明细表`
+        `${currentProjectName}｜${activeApplicant}的餐费报销明细表`
       );
       if (outcome === 'shared') {
         showToast('已调起分享，可直接发给微信或财务');
@@ -355,27 +448,50 @@ export default function App() {
     <div className="app-shell mx-auto flex w-full max-w-[430px] flex-col">
       {/* Top Brand Bar matching expense-suite.html */}
       <header className="safe-top sticky top-0 z-30 border-b border-[#F1F5FA] bg-white/95 backdrop-blur-md">
-        <div className="flex items-center justify-between px-6 py-2.5">
-          <div className="inline-flex items-center gap-1.5 text-[11.5px] font-medium text-[#4E5B70]">
+        <div className="flex items-center justify-between gap-2 px-6 py-2.5">
+          <div className="inline-flex min-w-0 items-center gap-1.5 text-[11.5px] font-medium text-[#4E5B70]">
             <img
               src={`${import.meta.env.BASE_URL}assets/kingkong-logo.png`}
               alt="KINGKONG"
               className="h-[19px] w-[19px] shrink-0 object-contain mix-blend-multiply"
             />
-            <strong className="text-[11.5px] font-bold tracking-[0.02em] text-[#0B1220]">
+            <strong className="shrink-0 text-[11.5px] font-bold tracking-[0.02em] text-[#0B1220]">
               KINGKONG
             </strong>
-            <span className="inline-block h-[11px] w-[1px] bg-[#D7DFEA]" />
-            <span>{activeTab === 'personal' ? '餐费报销' : '汇总大表'}</span>
+            <span className="inline-block h-[11px] w-[1px] shrink-0 bg-[#D7DFEA]" />
+            <span className="whitespace-nowrap">
+              {activeTab === 'personal' ? '餐费报销' : '汇总大表'}
+            </span>
           </div>
 
           <button
             type="button"
             onClick={() => setInstallOpen(true)}
-            className="inline-flex items-center gap-1 rounded-full bg-[#F7F9FC] px-2.5 py-1 text-[11px] font-medium text-[#4E5B70] transition hover:bg-[rgba(22,119,255,0.07)] hover:text-[#1677FF] active:scale-95"
+            className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-[#F7F9FC] px-2.5 py-1 text-[11px] font-medium text-[#4E5B70] transition hover:bg-[rgba(22,119,255,0.07)] hover:text-[#1677FF] active:scale-95"
           >
             <Smartphone className="h-3 w-3 text-[#1677FF]" />
             存到主屏
+          </button>
+        </div>
+
+        {/* Project Folder Switcher Strip */}
+        <div className="flex items-center justify-between gap-2 border-t border-[#F1F5FA] bg-[#F7F9FC]/70 px-6 py-2">
+          <button
+            type="button"
+            onClick={() => setProjectModalOpen(true)}
+            className="inline-flex min-w-0 items-center gap-1.5 rounded-full bg-white px-3 py-1 text-[12px] font-semibold text-[#0B1220] ring-1 ring-[#EAEFF6] transition hover:ring-[#1677FF] active:scale-[0.98]"
+          >
+            <FolderOpen className="h-3.5 w-3.5 shrink-0 text-[#1677FF]" />
+            <span className="truncate max-w-[168px]">{currentProjectName}</span>
+            <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[#8C98AC]" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setProjectModalOpen(true)}
+            className="shrink-0 whitespace-nowrap text-[11px] font-medium text-[#1677FF]"
+          >
+            切换 / 新建项目夹
           </button>
         </div>
 
@@ -609,11 +725,11 @@ export default function App() {
                 className="pointer-events-none absolute right-3 bottom-2 h-[72px] w-[72px] object-contain opacity-[0.045] mix-blend-multiply select-none"
               />
 
-              <div className="relative z-10 flex items-center justify-between text-[11.5px]">
-                <strong className="text-[12.5px] font-semibold text-[#0B1220]">
-                  KINGKONG · 单人报销导出
+              <div className="relative z-10 flex items-center justify-between gap-2 text-[11.5px]">
+                <strong className="truncate text-[12.5px] font-semibold text-[#0B1220]">
+                  {currentProjectName} · 单人报销导出
                 </strong>
-                <span className="text-[#4E5B70]">
+                <span className="shrink-0 whitespace-nowrap text-[#4E5B70]">
                   {trimmedApplicant || '未填申请人'}
                 </span>
               </div>
@@ -654,7 +770,7 @@ export default function App() {
             </section>
           </div>
         ) : (
-          <SummaryTab allLocalItems={allItems} />
+          <SummaryTab projectName={currentProjectName} projectLocalItems={projectItems} />
         )}
       </main>
 
@@ -751,6 +867,19 @@ export default function App() {
           </div>
         </div>
       )}
+
+      {/* Project Folder Manager Modal */}
+      <ProjectModal
+        open={projectModalOpen}
+        onClose={() => setProjectModalOpen(false)}
+        projects={projects}
+        currentProjectId={currentProjectId}
+        allItems={allItems}
+        onSelect={handleSelectProject}
+        onCreate={handleCreateProject}
+        onRename={handleRenameProject}
+        onDelete={handleDeleteProject}
+      />
 
       {/* PWA Install Guide Modal */}
       <InstallGuideModal

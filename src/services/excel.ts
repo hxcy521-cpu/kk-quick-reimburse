@@ -354,7 +354,8 @@ function sanitizeFileName(name: string): string {
 
 export async function exportSingleApplicantExcel(
   applicant: string,
-  items: ReimbursementItem[]
+  items: ReimbursementItem[],
+  projectName?: string
 ): Promise<{ blob: Blob; fileName: string }> {
   const workbook = new ExcelJS.Workbook();
   workbook.creator = 'KINGKONG 餐费快速报销';
@@ -362,6 +363,7 @@ export async function exportSingleApplicantExcel(
 
   const sheet = workbook.addWorksheet('餐费报销明细表');
   const colWidths = setupColumns(sheet, items, [applicant]);
+  const cleanProject = (projectName || '').trim();
 
   sheet.mergeCells('A1:E1');
   const titleCell = sheet.getCell('A1');
@@ -372,7 +374,9 @@ export async function exportSingleApplicantExcel(
 
   sheet.mergeCells('A2:E2');
   const applicantCell = sheet.getCell('A2');
-  applicantCell.value = `申请人：${applicant}`;
+  applicantCell.value = cleanProject
+    ? `项目：${cleanProject} ｜ 申请人：${applicant}`
+    : `申请人：${applicant}`;
   applicantCell.font = { name: '微软雅黑', size: 10.5, bold: true, color: { argb: 'FF1677FF' } };
   applicantCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF0F6FF' } };
   applicantCell.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
@@ -431,12 +435,14 @@ export async function exportSingleApplicantExcel(
   const blob = new Blob([buffer], {
     type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   });
-  const fileName = `餐费报销明细表_${sanitizeFileName(applicant)}_${getYearMonthTag()}.xlsx`;
+  const projPart = cleanProject ? `_${sanitizeFileName(cleanProject)}` : '';
+  const fileName = `餐费报销明细表${projPart}_${sanitizeFileName(applicant)}_${getYearMonthTag()}.xlsx`;
   return { blob, fileName };
 }
 
 export async function exportMasterSummaryExcel(
-  groups: Array<{ applicant: string; items: ReimbursementItem[] }>
+  groups: Array<{ applicant: string; items: ReimbursementItem[] }>,
+  projectName?: string
 ): Promise<{ blob: Blob; fileName: string }> {
   const workbook = new ExcelJS.Workbook();
   workbook.creator = 'KINGKONG 餐费快速报销';
@@ -449,6 +455,7 @@ export async function exportMasterSummaryExcel(
     flatItems,
     groups.map((g) => g.applicant)
   );
+  const cleanProject = (projectName || '').trim();
 
   sheet.mergeCells('A1:E1');
   const titleCell = sheet.getCell('A1');
@@ -457,15 +464,27 @@ export async function exportMasterSummaryExcel(
   titleCell.alignment = { vertical: 'middle', horizontal: 'center' };
   sheet.getRow(1).height = 34;
 
-  styleLeftHeaderRow(sheet, 2);
+  let leftRow = 3;
+  let rightRow = 3;
+
+  if (cleanProject) {
+    sheet.mergeCells('A2:E2');
+    const projCell = sheet.getCell('A2');
+    projCell.value = `项目：${cleanProject}`;
+    projCell.font = { name: '微软雅黑', size: 10.5, bold: true, color: { argb: 'FF1677FF' } };
+    projCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF0F6FF' } };
+    projCell.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
+    sheet.getRow(2).height = 24;
+    styleLeftHeaderRow(sheet, 3);
+    leftRow = 4;
+  } else {
+    styleLeftHeaderRow(sheet, 2);
+  }
 
   setupRightProofHeader(
     sheet,
-    `按申请人分段 · 每排最多 ${PROOFS_PER_ROW} 张 · 原图分辨率无损保留`
+    `按申请人分段 · 每排最多 ${PROOFS_PER_ROW} 张 · 保留高清原图`
   );
-
-  let leftRow = 3;
-  let rightRow = 3;
   const subtotalCells: string[] = [];
   let grandTotal = 0;
 
@@ -543,7 +562,8 @@ export async function exportMasterSummaryExcel(
   const blob = new Blob([buffer], {
     type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   });
-  const fileName = `餐费报销明细表_汇总_${getYearMonthTag()}.xlsx`;
+  const projPart = cleanProject ? `_${sanitizeFileName(cleanProject)}` : '';
+  const fileName = `餐费报销明细表${projPart}_汇总_${getYearMonthTag()}.xlsx`;
   return { blob, fileName };
 }
 
@@ -592,18 +612,28 @@ export async function importApplicantExcel(file: File): Promise<ImportedApplican
   }
 
   let applicant = '';
+  let projectName = '';
   for (let r = 1; r <= Math.min(5, sheet.rowCount); r++) {
     const txt = getCellText(sheet.getRow(r).getCell(1));
-    const m = txt.match(/申请人[：:]\s*(.+)/);
+    const projMatch = txt.match(/项目[：:]\s*([^｜|\n]+)/);
+    if (projMatch && projMatch[1].trim()) {
+      projectName = projMatch[1].trim();
+    }
+    const m = txt.match(/申请人[：:]\s*([^｜|\n]+)/);
     if (m && m[1].trim()) {
       applicant = m[1].trim();
       break;
     }
   }
   if (!applicant) {
-    const fnMatch = file.name.match(/餐费报销明细表_([^_.]+)/);
+    const fnMatch = file.name.match(/餐费报销明细表_(?:[^_.]+_)?([^_.]+)_\d{6}/);
     if (fnMatch && fnMatch[1] && fnMatch[1] !== '汇总') {
       applicant = fnMatch[1].trim();
+    } else {
+      const legacyMatch = file.name.match(/餐费报销明细表_([^_.]+)/);
+      if (legacyMatch && legacyMatch[1] && legacyMatch[1] !== '汇总') {
+        applicant = legacyMatch[1].trim();
+      }
     }
   }
 
@@ -668,6 +698,8 @@ export async function importApplicantExcel(file: File): Promise<ImportedApplican
     if (
       c1.includes('餐费报销') ||
       c1.includes('申请人') ||
+      c1.startsWith('项目：') ||
+      c1.startsWith('项目:') ||
       c1 === '序号' ||
       c1.includes('小写金额合计') ||
       c1.includes('餐费合计')
@@ -703,6 +735,7 @@ export async function importApplicantExcel(file: File): Promise<ImportedApplican
 
     items.push({
       id: `imp-${now}-${r}-${Math.random().toString(36).slice(2, 7)}`,
+      projectId: 'imported',
       applicant: applicant || '未命名申请人',
       date: c2,
       amount: Math.round(c3Num * 100) / 100,
@@ -727,6 +760,7 @@ export async function importApplicantExcel(file: File): Promise<ImportedApplican
   return {
     id: `sheet-${now}-${Math.random().toString(36).slice(2, 7)}`,
     applicant: finalApplicant,
+    projectName: projectName || undefined,
     fileName: file.name,
     items,
     importedAt: now,

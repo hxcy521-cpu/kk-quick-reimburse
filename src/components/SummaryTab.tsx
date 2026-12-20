@@ -15,10 +15,11 @@ import {
 } from '../services/excel';
 
 interface SummaryTabProps {
-  allLocalItems: ReimbursementItem[];
+  projectName: string;
+  projectLocalItems: ReimbursementItem[];
 }
 
-export function SummaryTab({ allLocalItems }: SummaryTabProps) {
+export function SummaryTab({ projectName, projectLocalItems }: SummaryTabProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [importedSheets, setImportedSheets] = useState<ImportedApplicantSheet[]>([]);
   const [importing, setImporting] = useState(false);
@@ -26,7 +27,7 @@ export function SummaryTab({ allLocalItems }: SummaryTabProps) {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const localGroupMap = new Map<string, ReimbursementItem[]>();
-  for (const item of allLocalItems) {
+  for (const item of projectLocalItems) {
     const key = item.applicant.trim() || '未命名申请人';
     const arr = localGroupMap.get(key) ?? [];
     arr.push(item);
@@ -94,10 +95,14 @@ export function SummaryTab({ allLocalItems }: SummaryTabProps) {
     setErrorMsg(null);
     setExporting(true);
     try {
-      const { blob, fileName } = await exportMasterSummaryExcel(combinedGroups);
-      await shareOrDownloadExcel(blob, fileName, 'KINGKONG 餐费报销汇总大表');
+      const { blob, fileName } = await exportMasterSummaryExcel(combinedGroups, projectName);
+      await shareOrDownloadExcel(
+        blob,
+        fileName,
+        `KINGKONG 餐费报销汇总大表（${projectName}）`
+      );
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : '导出汇总大表失败');
+      setErrorMsg(err instanceof Error ? err.message : '导出汇总大表失败，请重试');
     } finally {
       setExporting(false);
     }
@@ -124,9 +129,12 @@ export function SummaryTab({ allLocalItems }: SummaryTabProps) {
             {combinedGroups.length} 位申请人 · 共 {totalItemsCount} 笔
           </div>
 
-          <p className="mt-2.5 text-[11.5px] leading-[1.48] text-[#4E5B70]">
-            按申请人分段输出「小写金额合计」<br />
-            <span className="text-[#8C98AC]">底部自动汇总「餐费合计」并保留原图</span>
+          <div className="mt-2 text-[12.5px] font-semibold text-[#0B1220]">
+            当前项目：{projectName}
+          </div>
+
+          <p className="mt-1 text-[11px] leading-[1.5] text-[#8C98AC]">
+            按申请人分段算小计，底部自动算总计
           </p>
         </div>
 
@@ -233,15 +241,15 @@ export function SummaryTab({ allLocalItems }: SummaryTabProps) {
           <div>
             <span className="text-[11px] font-medium text-[#8C98AC]">第二步</span>
             <h2 className="mt-0.5 text-[13.5px] font-semibold text-[#0B1220]">
-              本机已录入申请人
+              本项目已录入申请人
             </h2>
           </div>
-          <span className="text-[11px] text-[#8C98AC]">点击勾选纳入</span>
+          <span className="whitespace-nowrap text-[11px] text-[#8C98AC]">点击勾选纳入</span>
         </div>
 
         {localGroups.length === 0 ? (
           <p className="py-3 text-[12px] text-[#8C98AC]">
-            本机暂无个人记录（可直接导入他人的报销表合并）
+            当前项目夹暂无本机记录，可直接导入他人的报销表合并。
           </p>
         ) : (
           <div className="divide-y divide-[#F1F5FA] border-t border-[#F1F5FA]">
@@ -286,11 +294,11 @@ export function SummaryTab({ allLocalItems }: SummaryTabProps) {
           className="pointer-events-none absolute right-3 bottom-2 h-[72px] w-[72px] object-contain opacity-[0.045] mix-blend-multiply select-none"
         />
 
-        <div className="relative z-10 flex items-center justify-between text-[11.5px]">
-          <strong className="text-[12.5px] font-semibold text-[#0B1220]">
-            KINGKONG · 餐费汇总大表
+        <div className="relative z-10 flex items-center justify-between gap-2 text-[11.5px]">
+          <strong className="truncate text-[12.5px] font-semibold text-[#0B1220]">
+            {projectName} · 汇总大表
           </strong>
-          <span className="text-[#4E5B70]">
+          <span className="shrink-0 whitespace-nowrap text-[#4E5B70]">
             {combinedGroups.length} 人 / {totalItemsCount} 笔
           </span>
         </div>

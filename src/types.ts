@@ -1,7 +1,14 @@
 export type OcrStatus = 'pending' | 'processing' | 'done' | 'error';
 
+export interface ProjectFolder {
+  id: string;
+  name: string;
+  createdAt: number;
+}
+
 export interface ReimbursementItem {
   id: string;
+  projectId: string;
   applicant: string;
   date: string; // YYYY-MM-DD
   amount: number;
@@ -20,6 +27,7 @@ export interface ReimbursementItem {
 export interface ImportedApplicantSheet {
   id: string;
   applicant: string;
+  projectName?: string;
   fileName: string;
   items: ReimbursementItem[];
   importedAt: number;

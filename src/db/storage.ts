@@ -1,5 +1,8 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
-import type { ReimbursementItem } from '../types';
+import type { ProjectFolder, ReimbursementItem } from '../types';
+
+export const DEFAULT_PROJECT_ID = 'default-project';
+export const DEFAULT_PROJECT_NAME = '默认项目';
 
 interface QuickReimburseDB extends DBSchema {
   items: {
@@ -38,21 +41,37 @@ function getDb(): Promise<IDBPDatabase<QuickReimburseDB>> {
   return dbPromise;
 }
 
+/**
+ * Load all items, automatically migrating any legacy items without `projectId`
+ * into `DEFAULT_PROJECT_ID` with zero data loss.
+ */
 export async function getAllItems(): Promise<ReimbursementItem[]> {
   const db = await getDb();
   const list = await db.getAll('items');
-  return list.sort((a, b) => a.sortOrder - b.sortOrder || a.createdAt - b.createdAt);
-}
-
-export async function getItemsByApplicant(applicant: string): Promise<ReimbursementItem[]> {
-  const db = await getDb();
-  const list = await db.getAllFromIndex('items', 'by-applicant', applicant);
-  return list.sort((a, b) => a.sortOrder - b.sortOrder || a.createdAt - b.createdAt);
+  let needsPersist = false;
+  const normalized = list.map((item) => {
+    if (!item.projectId) {
+      needsPersist = true;
+      return { ...item, projectId: DEFAULT_PROJECT_ID };
+    }
+    return item;
+  });
+  if (needsPersist) {
+    const tx = db.transaction('items', 'readwrite');
+    for (const item of normalized) {
+      await tx.store.put(item);
+    }
+    await tx.done;
+  }
+  return normalized.sort((a, b) => a.sortOrder - b.sortOrder || a.createdAt - b.createdAt);
 }
 
 export async function saveItem(item: ReimbursementItem): Promise<void> {
   const db = await getDb();
-  await db.put('items', item);
+  await db.put('items', {
+    ...item,
+    projectId: item.projectId || DEFAULT_PROJECT_ID,
+  });
 }
 
 export async function deleteItem(id: string): Promise<void> {
@@ -60,16 +79,70 @@ export async function deleteItem(id: string): Promise<void> {
   await db.delete('items', id);
 }
 
-export async function clearApplicantItems(applicant: string): Promise<void> {
+export async function clearProjectApplicantItems(
+  projectId: string,
+  applicant: string
+): Promise<void> {
   const db = await getDb();
+  const all = await getAllItems();
   const tx = db.transaction('items', 'readwrite');
-  const index = tx.store.index('by-applicant');
-  let cursor = await index.openCursor(applicant);
-  while (cursor) {
-    await cursor.delete();
-    cursor = await cursor.continue();
+  for (const item of all) {
+    if (item.projectId === projectId && item.applicant === applicant) {
+      await tx.store.delete(item.id);
+    }
   }
   await tx.done;
+}
+
+export async function clearProjectItems(projectId: string): Promise<void> {
+  const db = await getDb();
+  const all = await getAllItems();
+  const tx = db.transaction('items', 'readwrite');
+  for (const item of all) {
+    if (item.projectId === projectId) {
+      await tx.store.delete(item.id);
+    }
+  }
+  await tx.done;
+}
+
+export async function getProjects(): Promise<ProjectFolder[]> {
+  const db = await getDb();
+  const rec = await db.get('meta', 'projects');
+  if (Array.isArray(rec?.value) && rec.value.length > 0) {
+    const valid = rec.value.filter(
+      (p): p is ProjectFolder =>
+        Boolean(p && typeof p === 'object' && typeof (p as ProjectFolder).id === 'string' && typeof (p as ProjectFolder).name === 'string')
+    );
+    if (valid.length > 0) return valid;
+  }
+  const initial: ProjectFolder[] = [
+    { id: DEFAULT_PROJECT_ID, name: DEFAULT_PROJECT_NAME, createdAt: Date.now() },
+  ];
+  await db.put('meta', { key: 'projects', value: initial });
+  return initial;
+}
+
+export async function saveProjects(projects: ProjectFolder[]): Promise<void> {
+  const db = await getDb();
+  await db.put('meta', { key: 'projects', value: projects });
+}
+
+export async function getCurrentProjectId(): Promise<string> {
+  const db = await getDb();
+  const rec = await db.get('meta', 'currentProjectId');
+  const projects = await getProjects();
+  if (typeof rec?.value === 'string' && projects.some((p) => p.id === rec.value)) {
+    return rec.value;
+  }
+  const fallback = projects[0]?.id ?? DEFAULT_PROJECT_ID;
+  await db.put('meta', { key: 'currentProjectId', value: fallback });
+  return fallback;
+}
+
+export async function setCurrentProjectId(projectId: string): Promise<void> {
+  const db = await getDb();
+  await db.put('meta', { key: 'currentProjectId', value: projectId });
 }
 
 export async function getCurrentApplicant(): Promise<string> {
@@ -94,7 +167,7 @@ export async function getSavedApplicants(): Promise<string[]> {
   const db = await getDb();
   const rec = await db.get('meta', 'applicants');
   const fromMeta = Array.isArray(rec?.value)
-    ? (rec.value.filter((x): x is string => typeof x === 'string' && x.trim().length > 0))
+    ? rec.value.filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
     : [];
   const items = await db.getAll('items');
   const set = new Set<string>(fromMeta);
@@ -104,11 +177,4 @@ export async function getSavedApplicants(): Promise<string[]> {
     }
   }
   return Array.from(set);
-}
-
-export async function removeSavedApplicant(name: string): Promise<void> {
-  const db = await getDb();
-  const list = await getSavedApplicants();
-  const next = list.filter((x) => x !== name);
-  await db.put('meta', { key: 'applicants', value: next });
 }
