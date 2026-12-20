@@ -119,7 +119,6 @@ export default function App() {
     return () => window.removeEventListener('beforeinstallprompt', handler);
   }, []);
 
-  // Register PWA Service Worker in prompt mode & check for updates when returning to the app
   useEffect(() => {
     let swReg: ServiceWorkerRegistration | undefined;
     const updateSW = registerSW({
@@ -167,6 +166,7 @@ export default function App() {
 
   const trimmedApplicant = applicant.trim();
 
+  // Newest-first for convenient mobile viewing; displayNumber counts ascending (05 -> 04 -> ... -> 01)
   const currentItems = useMemo(() => {
     if (!trimmedApplicant) return [];
     return projectItems.filter((item) => item.applicant === trimmedApplicant);
@@ -264,13 +264,14 @@ export default function App() {
 
     const createdItems: ReimbursementItem[] = [];
     const baseOrder = allItems.length > 0 ? Math.max(...allItems.map((i) => i.sortOrder)) + 1 : 1;
+    const nowTs = Date.now();
 
     for (let idx = 0; idx < fileArr.length; idx++) {
       const file = fileArr[idx];
       const dims = await getImageDimensions(file);
-      const fallbackDate = formatDateFromTimestamp(file.lastModified || Date.now());
+      const fallbackDate = formatDateFromTimestamp(file.lastModified || nowTs);
       const item: ReimbursementItem = {
-        id: `item-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 7)}`,
+        id: `item-${nowTs}-${idx}-${Math.random().toString(36).slice(2, 7)}`,
         projectId: currentProjectId,
         applicant: activeApplicant,
         date: fallbackDate,
@@ -282,7 +283,7 @@ export default function App() {
         imageWidth: dims.width,
         imageHeight: dims.height,
         ocrStatus: 'processing',
-        createdAt: Date.now() + idx,
+        createdAt: nowTs + idx,
         sortOrder: baseOrder + idx,
       };
       await saveItem(item);
@@ -412,9 +413,13 @@ export default function App() {
     }
     setExporting(true);
     try {
+      // Export in ascending upload order (1, 2, 3, 4, 5) matching mobile numbers 01..05
+      const ascItems = [...currentItems].sort(
+        (a, b) => a.createdAt - b.createdAt || a.sortOrder - b.sortOrder
+      );
       const { blob, fileName } = await exportSingleApplicantExcel(
         activeApplicant,
-        currentItems,
+        ascItems,
         currentProjectName
       );
       const outcome = await shareOrDownloadExcel(
@@ -446,19 +451,19 @@ export default function App() {
 
   return (
     <div className="app-shell mx-auto flex w-full max-w-[430px] flex-col">
-      {/* Top Brand Bar matching expense-suite.html */}
-      <header className="safe-top sticky top-0 z-30 border-b border-[#F1F5FA] bg-white/95 backdrop-blur-md">
+      {/* Top Brand Bar */}
+      <header className="safe-top sticky top-0 z-30 border-b border-[var(--line-soft)] bg-[var(--bg-glass)] backdrop-blur-md">
         <div className="flex items-center justify-between gap-2 px-6 py-2.5">
-          <div className="inline-flex min-w-0 items-center gap-1.5 text-[11.5px] font-medium text-[#4E5B70]">
+          <div className="inline-flex min-w-0 items-center gap-1.5 text-[11.5px] font-medium text-[var(--ink-secondary)]">
             <img
               src={`${import.meta.env.BASE_URL}assets/kingkong-logo.png`}
               alt="KINGKONG"
-              className="h-[19px] w-[19px] shrink-0 object-contain mix-blend-multiply"
+              className="brand-logo h-[19px] w-[19px] shrink-0"
             />
-            <strong className="shrink-0 text-[11.5px] font-bold tracking-[0.02em] text-[#0B1220]">
+            <strong className="shrink-0 text-[11.5px] font-bold tracking-[0.02em] text-[var(--ink-primary)]">
               KINGKONG
             </strong>
-            <span className="inline-block h-[11px] w-[1px] shrink-0 bg-[#D7DFEA]" />
+            <span className="inline-block h-[11px] w-[1px] shrink-0 bg-[var(--line-hair)]" />
             <span className="whitespace-nowrap">
               {activeTab === 'personal' ? '餐费报销' : '汇总大表'}
             </span>
@@ -467,29 +472,29 @@ export default function App() {
           <button
             type="button"
             onClick={() => setInstallOpen(true)}
-            className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-[#F7F9FC] px-2.5 py-1 text-[11px] font-medium text-[#4E5B70] transition hover:bg-[rgba(22,119,255,0.07)] hover:text-[#1677FF] active:scale-95"
+            className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-[var(--bg-surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--ink-secondary)] transition hover:bg-[var(--blue-wash)] hover:text-[var(--blue-primary)] active:scale-95"
           >
-            <Smartphone className="h-3 w-3 text-[#1677FF]" />
+            <Smartphone className="h-3 w-3 text-[var(--blue-primary)]" />
             存到主屏
           </button>
         </div>
 
         {/* Project Folder Switcher Strip */}
-        <div className="flex items-center justify-between gap-2 border-t border-[#F1F5FA] bg-[#F7F9FC]/70 px-6 py-2">
+        <div className="flex items-center justify-between gap-2 border-t border-[var(--line-soft)] bg-[var(--bg-surface-soft)] px-6 py-2">
           <button
             type="button"
             onClick={() => setProjectModalOpen(true)}
-            className="inline-flex min-w-0 items-center gap-1.5 rounded-full bg-white px-3 py-1 text-[12px] font-semibold text-[#0B1220] ring-1 ring-[#EAEFF6] transition hover:ring-[#1677FF] active:scale-[0.98]"
+            className="inline-flex min-w-0 items-center gap-1.5 rounded-full bg-[var(--bg-phone)] px-3 py-1 text-[12px] font-semibold text-[var(--ink-primary)] ring-1 ring-[var(--line-hair)] transition hover:ring-[var(--blue-primary)] active:scale-[0.98]"
           >
-            <FolderOpen className="h-3.5 w-3.5 shrink-0 text-[#1677FF]" />
-            <span className="truncate max-w-[168px]">{currentProjectName}</span>
-            <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[#8C98AC]" />
+            <FolderOpen className="h-3.5 w-3.5 shrink-0 text-[var(--blue-primary)]" />
+            <span className="max-w-[168px] truncate">{currentProjectName}</span>
+            <ChevronDown className="h-3.5 w-3.5 shrink-0 text-[var(--ink-muted)]" />
           </button>
 
           <button
             type="button"
             onClick={() => setProjectModalOpen(true)}
-            className="shrink-0 whitespace-nowrap text-[11px] font-medium text-[#1677FF]"
+            className="shrink-0 whitespace-nowrap text-[11px] font-medium text-[var(--blue-primary)]"
           >
             切换 / 新建项目夹
           </button>
@@ -497,14 +502,14 @@ export default function App() {
 
         {/* Manual Update Reminder Banner */}
         {needUpdate && (
-          <div className="flex items-center justify-between gap-2 border-t border-[#DBEAFE] bg-[#EFF6FF] px-6 py-2">
-            <span className="text-[11.5px] font-medium text-[#0958D9]">
+          <div className="flex items-center justify-between gap-2 border-t border-[var(--border-update)] bg-[var(--bg-update)] px-6 py-2">
+            <span className="text-[11.5px] font-medium text-[var(--blue-deep)]">
               发现新版本，点击刷新即可使用最新功能
             </span>
             <button
               type="button"
               onClick={() => updateSwRef.current?.(true)}
-              className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#1677FF] px-3 py-1 text-[11px] font-semibold text-white active:bg-[#0958D9]"
+              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-[#1677FF] px-3 py-1 text-[11px] font-semibold text-white active:bg-[#0958D9]"
             >
               <RefreshCw className="h-3 w-3" />
               立即更新
@@ -516,8 +521,8 @@ export default function App() {
       {/* Main Content */}
       <main className="flex flex-1 flex-col pb-[74px] sm:pb-0">
         {loadingDb ? (
-          <div className="flex flex-1 flex-col items-center justify-center py-24 text-[#8C98AC]">
-            <Loader2 className="h-6 w-6 animate-spin text-[#1677FF]" />
+          <div className="flex flex-1 flex-col items-center justify-center py-24 text-[var(--ink-muted)]">
+            <Loader2 className="h-6 w-6 animate-spin text-[var(--blue-primary)]" />
             <span className="mt-2 text-[12px]">正在读取本地记录...</span>
           </div>
         ) : activeTab === 'personal' ? (
@@ -540,34 +545,38 @@ export default function App() {
               className="hidden"
             />
 
-            {/* Asymmetric Hero — Screen 4 Silver-White + Dining 3D */}
-            <section className="relative overflow-hidden border-b border-[#EAEFF6] px-6 py-4">
-              <div className="relative z-10 max-w-[228px]">
-                <div className="mb-3 inline-flex items-center gap-1.5 rounded-full bg-[rgba(22,119,255,0.07)] px-2.5 py-1 text-[11.5px] font-semibold text-[#1677FF]">
+            {/* Asymmetric Hero */}
+            <section className="relative overflow-hidden border-b border-[var(--line-hair)] px-6 py-4">
+              <div className="hero-dark-glow pointer-events-none absolute inset-0 z-0" />
+
+              <div className="relative z-10 max-w-[232px]">
+                <div className="mb-3 inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-[var(--blue-wash)] px-2.5 py-1 text-[11.5px] font-semibold text-[var(--blue-primary)]">
                   <span className="live-dot" />
                   {ocrBanner ? `正在识别 · ${ocrBanner.progress}%` : '随时可录票'}
                 </div>
 
                 <div className="flex items-baseline gap-0.5 leading-none">
-                  <span className="mr-0.5 text-[20px] font-semibold text-[#1677FF]">¥</span>
-                  <strong className="text-[36px] font-semibold tracking-[-0.04em] text-[#0B1220]">
+                  <span className="mr-0.5 text-[20px] font-semibold text-[var(--blue-primary)]">
+                    ¥
+                  </span>
+                  <strong className="text-[36px] font-semibold tracking-[-0.04em] text-[var(--ink-primary)]">
                     {formattedTotal}
                   </strong>
                 </div>
 
-                <div className="mt-1.5 text-[12px] font-medium text-[#1677FF]">
+                <div className="mt-1.5 text-[12px] font-medium text-[var(--blue-primary)]">
                   {currentItems.length} 笔明细 · {photoCount} 张高清原图
                 </div>
 
-                <div className="mt-2.5 text-[13px] font-semibold text-[#0B1220]">
+                <div className="mt-2.5 truncate text-[13px] font-semibold text-[var(--ink-primary)]">
                   {trimmedApplicant ? `申请人：${trimmedApplicant}` : '请先在下方填写申请人'}
                 </div>
-                <p className="mt-1 text-[11px] leading-[1.45] text-[#8C98AC]">
-                  记录自动保存在本机 · 导出后可发给财务汇总
+                <p className="mt-1 text-[11px] leading-[1.45] text-[var(--ink-muted)]">
+                  记录自动保存在本机，导出后可发给财务汇总
                 </p>
               </div>
 
-              <div className="hero-visual-mask pointer-events-none absolute top-[10px] right-[-56px] z-0 h-[210px] w-[210px]">
+              <div className="hero-dining-visual hero-visual-mask pointer-events-none absolute top-[10px] right-[-56px] z-0 h-[210px] w-[210px]">
                 <img
                   src={`${import.meta.env.BASE_URL}assets/dining-3d.jpeg`}
                   alt=""
@@ -578,10 +587,10 @@ export default function App() {
             </section>
 
             {/* 1fr 1fr Hairline Split: Applicant & Capture */}
-            <section className="grid grid-cols-2 border-b border-[#EAEFF6] px-6 py-4">
+            <section className="grid grid-cols-2 border-b border-[var(--line-hair)] px-6 py-4">
               {/* Left: Applicant */}
-              <div className="flex flex-col justify-between border-r border-[#F1F5FA] pr-3.5">
-                <span className="text-[11px] font-medium text-[#8C98AC]">报销申请人</span>
+              <div className="flex flex-col justify-between border-r border-[var(--line-soft)] pr-3.5">
+                <span className="text-[11px] font-medium text-[var(--ink-muted)]">报销申请人</span>
                 <input
                   type="text"
                   list="saved-applicants-list"
@@ -589,7 +598,7 @@ export default function App() {
                   value={applicant}
                   onChange={(e) => handleApplicantChange(e.target.value, false)}
                   onBlur={(e) => handleApplicantChange(e.target.value, true)}
-                  className="my-2 w-full rounded-lg bg-[#F7F9FC] px-2.5 py-2 text-[13.5px] font-semibold text-[#0B1220] outline-none ring-1 ring-[#EAEFF6] placeholder:font-normal placeholder:text-[#8C98AC] focus:bg-white focus:ring-[#1677FF]"
+                  className="my-2 w-full rounded-lg bg-[var(--bg-surface)] px-2.5 py-2 text-[13.5px] font-semibold text-[var(--ink-primary)] outline-none ring-1 ring-[var(--line-hair)] placeholder:font-normal placeholder:text-[var(--ink-muted)] focus:bg-[var(--bg-phone)] focus:ring-[var(--blue-primary)]"
                 />
                 <datalist id="saved-applicants-list">
                   {savedApplicants.map((name) => (
@@ -604,10 +613,10 @@ export default function App() {
                         key={name}
                         type="button"
                         onClick={() => handleApplicantChange(name, true)}
-                        className={`rounded-full px-2 py-0.5 text-[10.5px] font-medium transition ${
+                        className={`whitespace-nowrap rounded-full px-2 py-0.5 text-[10.5px] font-medium transition ${
                           trimmedApplicant === name
                             ? 'bg-[#1677FF] text-white'
-                            : 'bg-[#F7F9FC] text-[#4E5B70] hover:text-[#1677FF]'
+                            : 'bg-[var(--bg-surface)] text-[var(--ink-secondary)] hover:text-[var(--blue-primary)]'
                         }`}
                       >
                         {name}
@@ -615,18 +624,18 @@ export default function App() {
                     ))}
                   </div>
                 ) : (
-                  <span className="text-[10.5px] text-[#8C98AC]">自动带入表头与人员列</span>
+                  <span className="text-[10.5px] text-[var(--ink-muted)]">自动带入表头与人员列</span>
                 )}
               </div>
 
               {/* Right: Capture Actions */}
               <div className="flex flex-col justify-between pl-3.5">
                 <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-medium text-[#8C98AC]">录入凭证</span>
+                  <span className="text-[11px] font-medium text-[var(--ink-muted)]">录入凭证</span>
                   <button
                     type="button"
                     onClick={handleAddManualItem}
-                    className="inline-flex items-center gap-0.5 text-[11px] font-medium text-[#1677FF]"
+                    className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap text-[11px] font-medium text-[var(--blue-primary)]"
                   >
                     <Plus className="h-3 w-3" />
                     手添
@@ -637,7 +646,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => cameraInputRef.current?.click()}
-                    className="flex flex-col items-center justify-center gap-1 rounded-[11px] bg-[#1677FF] py-2 text-[11.5px] font-medium text-white transition hover:bg-[#0958D9] active:scale-[0.97]"
+                    className="flex flex-col items-center justify-center gap-1 whitespace-nowrap rounded-[11px] bg-[#1677FF] py-2 text-[11.5px] font-medium text-white transition hover:bg-[#0958D9] active:scale-[0.97]"
                   >
                     <Camera className="h-4 w-4" />
                     拍照
@@ -645,28 +654,30 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => galleryInputRef.current?.click()}
-                    className="flex flex-col items-center justify-center gap-1 rounded-[11px] bg-[rgba(22,119,255,0.07)] py-2 text-[11.5px] font-semibold text-[#1677FF] transition hover:bg-[rgba(22,119,255,0.12)] active:scale-[0.97]"
+                    className="flex flex-col items-center justify-center gap-1 whitespace-nowrap rounded-[11px] bg-[var(--blue-wash)] py-2 text-[11.5px] font-semibold text-[var(--blue-primary)] transition hover:bg-[var(--blue-wash-hover)] active:scale-[0.97]"
                   >
                     <Images className="h-4 w-4" />
                     相册
                   </button>
                 </div>
 
-                <span className="text-[10.5px] text-[#8C98AC]">支持多选批量识图</span>
+                <span className="text-[10.5px] text-[var(--ink-muted)]">支持多选批量识图</span>
               </div>
             </section>
 
-            {/* OCR Progress Strip */}
+            {/* Progress Strip */}
             {ocrBanner && (
-              <section className="border-b border-[#EAEFF6] bg-[#F4F8FF]/60 px-6 py-3">
-                <div className="mb-1.5 flex items-center justify-between text-[11.5px] font-medium text-[#0B1220]">
+              <section className="border-b border-[var(--line-hair)] bg-[var(--blue-wash)] px-6 py-3">
+                <div className="mb-1.5 flex items-center justify-between text-[11.5px] font-medium text-[var(--ink-primary)]">
                   <span className="flex items-center gap-1.5">
-                    <Loader2 className="h-3.5 w-3.5 animate-spin text-[#1677FF]" />
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-[var(--blue-primary)]" />
                     {ocrBanner.text}
                   </span>
-                  <span className="font-semibold text-[#1677FF]">{ocrBanner.progress}%</span>
+                  <span className="font-semibold text-[var(--blue-primary)]">
+                    {ocrBanner.progress}%
+                  </span>
                 </div>
-                <div className="h-1 w-full overflow-hidden rounded-full bg-[rgba(22,119,255,0.14)]">
+                <div className="h-1 w-full overflow-hidden rounded-full bg-[var(--blue-wash)]">
                   <div
                     className="dock-bar-fill h-full rounded-full transition-all duration-200"
                     style={{ width: `${Math.max(8, ocrBanner.progress)}%` }}
@@ -675,27 +686,29 @@ export default function App() {
               </section>
             )}
 
-            {/* Receipt List (Cardless Hairline Rows) */}
+            {/* Receipt List (Newest on top, ascending numbers 05 -> 04 -> ... -> 01) */}
             {currentItems.length === 0 ? (
               <section className="flex flex-1 flex-col items-center justify-center px-8 py-12 text-center">
-                <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[rgba(22,119,255,0.07)] text-[#1677FF]">
+                <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[var(--blue-wash)] text-[var(--blue-primary)]">
                   <ReceiptText className="h-5 w-5" />
                 </div>
-                <p className="mt-3 text-[13.5px] font-semibold text-[#0B1220]">
+                <p className="mt-3 text-[13.5px] font-semibold text-[var(--ink-primary)]">
                   {trimmedApplicant ? '暂无餐费凭证' : '先填写左侧「申请人」姓名'}
                 </p>
-                <p className="mt-1 text-[11.5px] leading-relaxed text-[#8C98AC]">
+                <p className="mt-1 text-[11.5px] leading-relaxed text-[var(--ink-muted)]">
                   点击「拍照」或「相册」选图，自动识别金额与日期，导出表格时自动附带高清原图。
                 </p>
               </section>
             ) : (
               <div>
-                <div className="flex items-center justify-between border-b border-[#F1F5FA] bg-[#F7F9FC]/60 px-6 py-2">
-                  <span className="text-[11px] font-medium text-[#8C98AC]">报销明细（{currentItems.length} 笔）</span>
+                <div className="flex items-center justify-between border-b border-[var(--line-soft)] bg-[var(--bg-surface-soft)] px-6 py-2">
+                  <span className="text-[11px] font-medium text-[var(--ink-muted)]">
+                    报销明细（共 {currentItems.length} 笔）
+                  </span>
                   <button
                     type="button"
                     onClick={handleClearCurrent}
-                    className="inline-flex items-center gap-1 text-[11px] font-medium text-[#8C98AC] transition hover:text-rose-500"
+                    className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[11px] font-medium text-[var(--ink-muted)] transition hover:text-rose-500"
                   >
                     <Trash2 className="h-3 w-3" />
                     清空当前
@@ -706,7 +719,7 @@ export default function App() {
                   <ReceiptCard
                     key={item.id}
                     item={item}
-                    index={idx}
+                    displayNumber={currentItems.length - idx}
                     onUpdate={handleUpdateItem}
                     onDelete={handleDeleteItem}
                     onReOcr={handleReOcr}
@@ -722,25 +735,27 @@ export default function App() {
                 src={`${import.meta.env.BASE_URL}assets/kingkong-logo.png`}
                 alt=""
                 aria-hidden="true"
-                className="pointer-events-none absolute right-3 bottom-2 h-[72px] w-[72px] object-contain opacity-[0.045] mix-blend-multiply select-none"
+                className="dock-watermark-img pointer-events-none absolute right-3 bottom-2 h-[72px] w-[72px] select-none"
               />
 
               <div className="relative z-10 flex items-center justify-between gap-2 text-[11.5px]">
-                <strong className="truncate text-[12.5px] font-semibold text-[#0B1220]">
+                <strong className="truncate text-[12.5px] font-semibold text-[var(--ink-primary)]">
                   {currentProjectName} · 单人报销导出
                 </strong>
-                <span className="shrink-0 whitespace-nowrap text-[#4E5B70]">
+                <span className="shrink-0 whitespace-nowrap text-[var(--ink-secondary)]">
                   {trimmedApplicant || '未填申请人'}
                 </span>
               </div>
 
               <div className="relative z-10 mt-3 flex items-center gap-3.5">
                 <div className="flex flex-1 flex-col gap-1.5">
-                  <div className="flex items-center justify-between text-[11px] text-[#4E5B70]">
+                  <div className="flex items-center justify-between text-[11px] text-[var(--ink-secondary)]">
                     <span>小写金额合计</span>
-                    <strong className="font-semibold text-[#0B1220]">¥{formattedTotal}</strong>
+                    <strong className="font-semibold text-[var(--ink-primary)]">
+                      ¥{formattedTotal}
+                    </strong>
                   </div>
-                  <div className="h-1 w-full overflow-hidden rounded-full bg-[rgba(22,119,255,0.14)]">
+                  <div className="h-1 w-full overflow-hidden rounded-full bg-[var(--blue-wash)]">
                     <div
                       className="dock-bar-fill h-full rounded-full transition-all"
                       style={{ width: currentItems.length > 0 ? '100%' : '0%' }}
@@ -752,7 +767,7 @@ export default function App() {
                   type="button"
                   disabled={currentItems.length === 0 || exporting}
                   onClick={handleExportSingle}
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-[11px] bg-[#1677FF] px-4 py-2.5 text-[12.5px] font-medium text-white transition hover:bg-[#0958D9] active:scale-[0.98] disabled:bg-[#CBD5E1]"
+                  className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[11px] bg-[#1677FF] px-4 py-2.5 text-[12.5px] font-medium text-white transition hover:bg-[#0958D9] active:scale-[0.98] disabled:opacity-40"
                 >
                   {exporting ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -763,9 +778,9 @@ export default function App() {
                 </button>
               </div>
 
-              <div className="relative z-10 mt-3 flex items-center justify-between text-[10.5px] text-[#8C98AC]">
+              <div className="relative z-10 mt-3 flex items-center justify-between gap-2 text-[10.5px] text-[var(--ink-muted)]">
                 <span>右侧横向排图 · 保留高清原图</span>
-                <span>可直接发给汇总人合并</span>
+                <span className="shrink-0 whitespace-nowrap">按 1～{Math.max(1, currentItems.length)} 顺序导出</span>
               </div>
             </section>
           </div>
@@ -774,30 +789,36 @@ export default function App() {
         )}
       </main>
 
-      {/* Flat White Bottom Tab Bar matching expense-suite.html */}
+      {/* Flat Bottom Tab Bar */}
       <nav
         aria-label="底部导航"
-        className="safe-bottom fixed right-0 bottom-0 left-0 z-30 mx-auto w-full max-w-[430px] border-t border-[#F1F5FA] bg-white/95 backdrop-blur-md sm:sticky sm:bottom-0"
+        className="safe-bottom fixed right-0 bottom-0 left-0 z-30 mx-auto w-full max-w-[430px] border-t border-[var(--line-soft)] bg-[var(--bg-glass)] backdrop-blur-md sm:sticky sm:bottom-0"
       >
         <div className="flex h-[60px] items-center px-3.5">
           <button
             type="button"
             onClick={() => setActiveTab('personal')}
             className={`flex flex-1 flex-col items-center justify-center gap-1 text-[10px] font-medium transition ${
-              activeTab === 'personal' ? 'text-[#1677FF]' : 'text-[#8C98AC]'
+              activeTab === 'personal' ? 'text-[var(--blue-primary)]' : 'text-[var(--ink-muted)]'
             }`}
           >
-            <ReceiptText className="h-[18px] w-[18px]" strokeWidth={activeTab === 'personal' ? 2 : 1.8} />
+            <ReceiptText
+              className="h-[18px] w-[18px]"
+              strokeWidth={activeTab === 'personal' ? 2 : 1.8}
+            />
             <span>个人报销</span>
           </button>
           <button
             type="button"
             onClick={() => setActiveTab('summary')}
             className={`flex flex-1 flex-col items-center justify-center gap-1 text-[10px] font-medium transition ${
-              activeTab === 'summary' ? 'text-[#1677FF]' : 'text-[#8C98AC]'
+              activeTab === 'summary' ? 'text-[var(--blue-primary)]' : 'text-[var(--ink-muted)]'
             }`}
           >
-            <Layers className="h-[18px] w-[18px]" strokeWidth={activeTab === 'summary' ? 2 : 1.8} />
+            <Layers
+              className="h-[18px] w-[18px]"
+              strokeWidth={activeTab === 'summary' ? 2 : 1.8}
+            />
             <span>汇总大表</span>
           </button>
         </div>
@@ -805,31 +826,33 @@ export default function App() {
 
       {/* Toast */}
       {toast && (
-        <div className="fixed right-4 bottom-20 left-4 z-50 mx-auto max-w-[340px] rounded-full bg-[#0B1220]/90 px-4 py-2 text-center text-[12px] font-medium text-white shadow-lg backdrop-blur-xs">
+        <div className="fixed right-4 bottom-20 left-4 z-50 mx-auto max-w-[340px] rounded-full bg-[#0B1220]/92 px-4 py-2 text-center text-[12px] font-medium text-white shadow-lg ring-1 ring-white/10 backdrop-blur-xs">
           {toast}
         </div>
       )}
 
-      {/* Original Image Lightbox Modal (expense-suite modal-sheet style) */}
+      {/* Original Image Lightbox Modal */}
       {previewItem && previewUrl && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B1220]/50 p-5 backdrop-blur-md"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B1220]/60 p-5 backdrop-blur-md"
           onClick={() => setPreviewItem(null)}
         >
           <div
-            className="modal-animate flex max-h-[88dvh] w-full max-w-[390px] flex-col rounded-[28px] bg-white p-5 shadow-[0_30px_70px_rgba(11,18,32,0.24)]"
+            className="modal-animate flex max-h-[88dvh] w-full max-w-[390px] flex-col rounded-[28px] border border-[var(--line-hair)] bg-[var(--bg-modal)] p-5 shadow-[0_30px_70px_rgba(0,0,0,0.3)]"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between border-b border-[#EAEFF6] pb-3">
+            <div className="flex items-center justify-between border-b border-[var(--line-hair)] pb-3">
               <div className="flex items-center gap-2.5">
                 <img
                   src={`${import.meta.env.BASE_URL}assets/kingkong-logo.png`}
                   alt="KINGKONG"
-                  className="h-[24px] w-[24px] object-contain mix-blend-multiply"
+                  className="brand-logo h-[24px] w-[24px]"
                 />
                 <div>
-                  <div className="text-[14px] font-semibold text-[#0B1220]">原图凭证预览</div>
-                  <div className="text-[11px] text-[#8C98AC]">
+                  <div className="text-[14px] font-semibold text-[var(--ink-primary)]">
+                    原图凭证预览
+                  </div>
+                  <div className="text-[11px] text-[var(--ink-muted)]">
                     {previewItem.imageWidth > 0
                       ? `${previewItem.imageWidth} × ${previewItem.imageHeight} px · 高清原图`
                       : '高清原图'}
@@ -840,13 +863,13 @@ export default function App() {
                 type="button"
                 onClick={() => setPreviewItem(null)}
                 aria-label="关闭"
-                className="flex h-[30px] w-[30px] items-center justify-center rounded-full bg-[#F7F9FC] text-[16px] text-[#4E5B70]"
+                className="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full bg-[var(--bg-surface)] text-[16px] text-[var(--ink-secondary)]"
               >
                 ×
               </button>
             </div>
 
-            <div className="my-3 flex flex-1 items-center justify-center overflow-auto rounded-2xl bg-[#F7F9FC] p-2">
+            <div className="my-3 flex flex-1 items-center justify-center overflow-auto rounded-2xl bg-[var(--bg-surface)] p-2">
               <img
                 src={previewUrl}
                 alt="原图凭证"
@@ -855,11 +878,11 @@ export default function App() {
             </div>
 
             {previewItem.ocrRawText && (
-              <details className="rounded-xl bg-[#F7F9FC] px-3 py-2 text-[11.5px] text-[#4E5B70]">
-                <summary className="cursor-pointer font-semibold text-[#0B1220]">
+              <details className="rounded-xl bg-[var(--bg-surface)] px-3 py-2 text-[11.5px] text-[var(--ink-secondary)]">
+                <summary className="cursor-pointer font-semibold text-[var(--ink-primary)]">
                   查看识别出的文字
                 </summary>
-                <pre className="mt-1.5 max-h-24 overflow-auto whitespace-pre-wrap text-[11px] text-[#4E5B70]">
+                <pre className="mt-1.5 max-h-24 overflow-auto whitespace-pre-wrap text-[11px] text-[var(--ink-secondary)]">
                   {previewItem.ocrRawText}
                 </pre>
               </details>
@@ -881,7 +904,7 @@ export default function App() {
         onDelete={handleDeleteProject}
       />
 
-      {/* PWA Install Guide Modal */}
+      {/* Install Guide Modal */}
       <InstallGuideModal
         open={installOpen}
         onClose={() => setInstallOpen(false)}

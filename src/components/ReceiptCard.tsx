@@ -14,7 +14,7 @@ import type { ReimbursementItem } from '../types';
 
 interface ReceiptCardProps {
   item: ReimbursementItem;
-  index: number;
+  displayNumber: number;
   onUpdate: (updated: ReimbursementItem) => void;
   onDelete: (id: string) => void;
   onReOcr: (item: ReimbursementItem) => void;
@@ -23,7 +23,7 @@ interface ReceiptCardProps {
 
 export function ReceiptCard({
   item,
-  index,
+  displayNumber,
   onUpdate,
   onDelete,
   onReOcr,
@@ -66,33 +66,33 @@ export function ReceiptCard({
   };
 
   return (
-    <div className="border-b border-[#EAEFF6] bg-white px-6 py-4 transition-colors">
+    <div className="border-b border-[var(--line-hair)] bg-[var(--bg-phone)] px-6 py-4 transition-colors">
       {/* Micro Header Row */}
       <div className="mb-3 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <span className="inline-flex h-5 items-center justify-center rounded-full bg-[rgba(22,119,255,0.07)] px-2 text-[11px] font-semibold text-[#1677FF]">
-            {String(index + 1).padStart(2, '0')}
+          <span className="inline-flex h-5 items-center justify-center rounded-full bg-[var(--blue-wash)] px-2 text-[11px] font-semibold text-[var(--blue-primary)]">
+            {String(displayNumber).padStart(2, '0')}
           </span>
           {item.ocrStatus === 'processing' && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-[rgba(22,119,255,0.07)] px-2 py-0.5 text-[11px] font-medium text-[#1677FF]">
+            <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-[var(--blue-wash)] px-2 py-0.5 text-[11px] font-medium text-[var(--blue-primary)]">
               <Loader2 className="h-3 w-3 animate-spin" />
               正在识别...
             </span>
           )}
           {item.ocrStatus === 'error' && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-rose-50 px-2 py-0.5 text-[11px] font-medium text-rose-600">
+            <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-rose-500/10 px-2 py-0.5 text-[11px] font-medium text-rose-500">
               <AlertCircle className="h-3 w-3" />
               请手动核对
             </span>
           )}
           {item.ocrStatus === 'done' && item.imageBlob && item.amount === 0 && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700">
+            <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-600 dark:text-amber-400">
               <AlertCircle className="h-3 w-3" />
               未识出金额
             </span>
           )}
           {item.ocrStatus === 'done' && item.imageWidth > 0 && item.amount > 0 && (
-            <span className="text-[11px] font-medium text-[#8C98AC]">
+            <span className="whitespace-nowrap text-[11px] font-medium text-[var(--ink-muted)]">
               高清原图
             </span>
           )}
@@ -103,7 +103,7 @@ export function ReceiptCard({
             <button
               type="button"
               onClick={() => onReOcr(item)}
-              className="rounded-lg p-1.5 text-[#8C98AC] transition hover:bg-[#F7F9FC] hover:text-[#1677FF] active:scale-95"
+              className="rounded-lg p-1.5 text-[var(--ink-muted)] transition hover:bg-[var(--bg-surface)] hover:text-[var(--blue-primary)] active:scale-95"
               title="重新识别"
             >
               <RefreshCw className="h-3.5 w-3.5" />
@@ -112,7 +112,7 @@ export function ReceiptCard({
           <button
             type="button"
             onClick={() => onDelete(item.id)}
-            className="rounded-lg p-1.5 text-[#8C98AC] transition hover:bg-rose-50 hover:text-rose-500 active:scale-95"
+            className="rounded-lg p-1.5 text-[var(--ink-muted)] transition hover:bg-rose-500/10 hover:text-rose-500 active:scale-95"
             title="删除记录"
           >
             <Trash2 className="h-3.5 w-3.5" />
@@ -124,8 +124,8 @@ export function ReceiptCard({
       <div className="flex gap-4">
         <div className="min-w-0 flex-1 space-y-2">
           {/* Amount */}
-          <div className="flex items-baseline gap-1 border-b border-[#EAEFF6] pb-1.5 focus-within:border-[#1677FF]">
-            <span className="text-[15px] font-semibold text-[#1677FF]">¥</span>
+          <div className="flex items-baseline gap-1 border-b border-[var(--line-hair)] pb-1.5 focus-within:border-[var(--blue-primary)]">
+            <span className="text-[15px] font-semibold text-[var(--blue-primary)]">¥</span>
             <input
               type="number"
               inputMode="decimal"
@@ -136,13 +136,13 @@ export function ReceiptCard({
               onFocus={() => setIsEditingAmount(true)}
               onBlur={handleAmountBlur}
               onChange={(e) => handleAmountChange(e.target.value)}
-              className="w-full bg-transparent text-[22px] font-semibold tracking-[-0.03em] text-[#0B1220] outline-none placeholder:text-[#CBD5E1]"
+              className="w-full bg-transparent text-[22px] font-semibold tracking-[-0.03em] text-[var(--ink-primary)] outline-none placeholder:text-[var(--ink-muted)]/50"
             />
           </div>
 
           {/* Date */}
-          <div className="flex items-center justify-between gap-2 border-b border-[#F1F5FA] pb-1.5 focus-within:border-[#1677FF]">
-            <span className="inline-flex shrink-0 items-center gap-1 text-[11px] text-[#8C98AC]">
+          <div className="flex items-center justify-between gap-2 border-b border-[var(--line-soft)] pb-1.5 focus-within:border-[var(--blue-primary)]">
+            <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[11px] text-[var(--ink-muted)]">
               <Calendar className="h-3 w-3" />
               日期
             </span>
@@ -150,13 +150,13 @@ export function ReceiptCard({
               type="date"
               value={item.date}
               onChange={(e) => onUpdate({ ...item, date: e.target.value })}
-              className="bg-transparent text-right text-[12px] font-semibold text-[#0B1220] outline-none"
+              className="bg-transparent text-right text-[12px] font-semibold text-[var(--ink-primary)] outline-none"
             />
           </div>
 
           {/* People */}
-          <div className="flex items-center justify-between gap-2 border-b border-[#F1F5FA] pb-1.5 focus-within:border-[#1677FF]">
-            <span className="inline-flex shrink-0 items-center gap-1 text-[11px] text-[#8C98AC]">
+          <div className="flex items-center justify-between gap-2 border-b border-[var(--line-soft)] pb-1.5 focus-within:border-[var(--blue-primary)]">
+            <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[11px] text-[var(--ink-muted)]">
               <Users className="h-3 w-3" />
               人员
             </span>
@@ -165,13 +165,13 @@ export function ReceiptCard({
               placeholder="默认申请人"
               value={item.people}
               onChange={(e) => onUpdate({ ...item, people: e.target.value })}
-              className="w-full bg-transparent text-right text-[12px] font-semibold text-[#0B1220] outline-none placeholder:font-normal placeholder:text-[#B6C2D2]"
+              className="w-full bg-transparent text-right text-[12px] font-semibold text-[var(--ink-primary)] outline-none placeholder:font-normal placeholder:text-[var(--ink-muted)]/70"
             />
           </div>
 
           {/* Note */}
-          <div className="flex items-center justify-between gap-2 pt-0.5 focus-within:text-[#1677FF]">
-            <span className="inline-flex shrink-0 items-center gap-1 text-[11px] text-[#8C98AC]">
+          <div className="flex items-center justify-between gap-2 pt-0.5 focus-within:text-[var(--blue-primary)]">
+            <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[11px] text-[var(--ink-muted)]">
               <FileText className="h-3 w-3" />
               备注
             </span>
@@ -180,7 +180,7 @@ export function ReceiptCard({
               placeholder="餐次 / 事由（选填）"
               value={item.note}
               onChange={(e) => onUpdate({ ...item, note: e.target.value })}
-              className="w-full bg-transparent text-right text-[12px] font-medium text-[#4E5B70] outline-none placeholder:font-normal placeholder:text-[#B6C2D2]"
+              className="w-full bg-transparent text-right text-[12px] font-medium text-[var(--ink-secondary)] outline-none placeholder:font-normal placeholder:text-[var(--ink-muted)]/70"
             />
           </div>
         </div>
@@ -191,20 +191,20 @@ export function ReceiptCard({
             <button
               type="button"
               onClick={() => onPreview(item)}
-              className="group relative flex h-full min-h-[126px] w-full items-center justify-center overflow-hidden rounded-xl border border-[#EAEFF6] bg-[#F7F9FC]"
+              className="group relative flex h-full min-h-[126px] w-full items-center justify-center overflow-hidden rounded-xl border border-[var(--line-hair)] bg-[var(--bg-surface)]"
             >
               <img
                 src={thumbUrl}
                 alt="报销凭证"
                 className="h-full max-h-[140px] w-full object-cover"
               />
-              <span className="absolute right-1.5 bottom-1.5 inline-flex items-center gap-0.5 rounded-full bg-[#0B1220]/70 px-1.5 py-0.5 text-[9.5px] font-medium text-white backdrop-blur-xs">
+              <span className="absolute right-1.5 bottom-1.5 inline-flex items-center gap-0.5 rounded-full bg-[#0B1220]/75 px-1.5 py-0.5 text-[9.5px] font-medium text-white backdrop-blur-xs">
                 <Eye className="h-2.5 w-2.5" />
                 原图
               </span>
             </button>
           ) : (
-            <div className="flex h-full min-h-[126px] w-full flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-[#DDE5F0] bg-[#F7F9FC] text-[#8C98AC]">
+            <div className="flex h-full min-h-[126px] w-full flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-[var(--line-hair)] bg-[var(--bg-surface)] text-[var(--ink-muted)]">
               <ImageOff className="h-4 w-4" />
               <span className="text-[10px]">无截图</span>
             </div>

@@ -26,6 +26,7 @@ export function SummaryTab({ projectName, projectLocalItems }: SummaryTabProps) 
   const [exporting, setExporting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  // Group local items by applicant, sorted ascending (1, 2, 3...) for Excel export
   const localGroupMap = new Map<string, ReimbursementItem[]>();
   for (const item of projectLocalItems) {
     const key = item.applicant.trim() || '未命名申请人';
@@ -33,11 +34,16 @@ export function SummaryTab({ projectName, projectLocalItems }: SummaryTabProps) 
     arr.push(item);
     localGroupMap.set(key, arr);
   }
-  const localGroups = Array.from(localGroupMap.entries()).map(([applicant, items]) => ({
-    applicant,
-    items,
-    total: Math.round(items.reduce((s, x) => s + (Number(x.amount) || 0), 0) * 100) / 100,
-  }));
+  const localGroups = Array.from(localGroupMap.entries()).map(([applicant, items]) => {
+    const ascItems = [...items].sort(
+      (a, b) => a.createdAt - b.createdAt || a.sortOrder - b.sortOrder
+    );
+    return {
+      applicant,
+      items: ascItems,
+      total: Math.round(ascItems.reduce((s, x) => s + (Number(x.amount) || 0), 0) * 100) / 100,
+    };
+  });
 
   const [excludedLocal, setExcludedLocal] = useState<Record<string, boolean>>({});
 
@@ -57,7 +63,9 @@ export function SummaryTab({ projectName, projectLocalItems }: SummaryTabProps) 
       }
       setImportedSheets((prev) => [...prev, ...parsed]);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : '导入表格失败，请确认选择的是 Excel 报销表');
+      setErrorMsg(
+        err instanceof Error ? err.message : '导入表格失败，请确认选择的是标准报销表'
+      );
     } finally {
       setImporting(false);
       if (fileInputRef.current) {
@@ -110,35 +118,37 @@ export function SummaryTab({ projectName, projectLocalItems }: SummaryTabProps) 
 
   return (
     <div className="flex flex-1 flex-col">
-      {/* Asymmetric Hero matching Screen 4 */}
-      <section className="relative overflow-hidden border-b border-[#EAEFF6] px-6 py-4">
-        <div className="relative z-10 max-w-[235px]">
-          <div className="mb-3 inline-flex items-center gap-1.5 rounded-full bg-[rgba(22,119,255,0.07)] px-2.5 py-1 text-[11.5px] font-semibold text-[#1677FF]">
+      {/* Asymmetric Hero */}
+      <section className="relative overflow-hidden border-b border-[var(--line-hair)] px-6 py-4">
+        <div className="hero-dark-glow pointer-events-none absolute inset-0 z-0" />
+
+        <div className="relative z-10 max-w-[240px]">
+          <div className="mb-3 inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-[var(--blue-wash)] px-2.5 py-1 text-[11.5px] font-semibold text-[var(--blue-primary)]">
             <span className="live-dot" />
             多人汇总 · 自动算合计
           </div>
 
           <div className="flex items-baseline gap-0.5 leading-none">
-            <span className="mr-0.5 text-[20px] font-semibold text-[#1677FF]">¥</span>
-            <strong className="text-[36px] font-semibold tracking-[-0.04em] text-[#0B1220]">
+            <span className="mr-0.5 text-[20px] font-semibold text-[var(--blue-primary)]">¥</span>
+            <strong className="text-[36px] font-semibold tracking-[-0.04em] text-[var(--ink-primary)]">
               {formattedGrand}
             </strong>
           </div>
 
-          <div className="mt-1.5 text-[12px] font-medium text-[#1677FF]">
+          <div className="mt-1.5 text-[12px] font-medium text-[var(--blue-primary)]">
             {combinedGroups.length} 位申请人 · 共 {totalItemsCount} 笔
           </div>
 
-          <div className="mt-2 text-[12.5px] font-semibold text-[#0B1220]">
+          <div className="mt-2 truncate text-[12.5px] font-semibold text-[var(--ink-primary)]">
             当前项目：{projectName}
           </div>
 
-          <p className="mt-1 text-[11px] leading-[1.5] text-[#8C98AC]">
+          <p className="mt-1 text-[11px] leading-[1.5] text-[var(--ink-muted)]">
             按申请人分段算小计，底部自动算总计
           </p>
         </div>
 
-        <div className="hero-visual-mask pointer-events-none absolute top-[6px] right-[-58px] z-0 h-[206px] w-[206px]">
+        <div className="hero-dining-visual hero-visual-mask pointer-events-none absolute top-[6px] right-[-58px] z-0 h-[206px] w-[206px]">
           <img
             src={`${import.meta.env.BASE_URL}assets/dining-3d.jpeg`}
             alt=""
@@ -149,21 +159,21 @@ export function SummaryTab({ projectName, projectLocalItems }: SummaryTabProps) 
       </section>
 
       {errorMsg && (
-        <div className="border-b border-rose-100 bg-rose-50 px-6 py-2.5 text-[11.5px] font-medium text-rose-600">
+        <div className="border-b border-rose-500/20 bg-rose-500/10 px-6 py-2.5 text-[11.5px] font-medium text-rose-500">
           {errorMsg}
         </div>
       )}
 
-      {/* Section 1: Import individual .xlsx files */}
-      <section className="border-b border-[#EAEFF6] px-6 py-4">
-        <div className="mb-3 flex items-center justify-between">
+      {/* Section 1: Import individual sheets */}
+      <section className="border-b border-[var(--line-hair)] px-6 py-4">
+        <div className="mb-3 flex items-center justify-between gap-2">
           <div>
-            <span className="text-[11px] font-medium text-[#8C98AC]">第一步</span>
-            <h2 className="mt-0.5 text-[13.5px] font-semibold text-[#0B1220]">
+            <span className="text-[11px] font-medium text-[var(--ink-muted)]">第一步</span>
+            <h2 className="mt-0.5 text-[13.5px] font-semibold text-[var(--ink-primary)]">
               导入他人报销表
             </h2>
           </div>
-          <span className="rounded-full bg-[rgba(22,119,255,0.07)] px-2.5 py-0.5 text-[11px] font-semibold text-[#1677FF]">
+          <span className="shrink-0 whitespace-nowrap rounded-full bg-[var(--blue-wash)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--blue-primary)]">
             支持多选
           </span>
         </div>
@@ -181,7 +191,7 @@ export function SummaryTab({ projectName, projectLocalItems }: SummaryTabProps) 
           type="button"
           disabled={importing}
           onClick={() => fileInputRef.current?.click()}
-          className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-[#1677FF]/35 bg-[#F4F8FF]/70 py-3.5 text-[12.5px] font-semibold text-[#1677FF] transition active:scale-[0.99] disabled:opacity-60"
+          className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-[var(--blue-primary)]/40 bg-[var(--blue-wash)] py-3.5 text-[12.5px] font-semibold text-[var(--blue-primary)] transition active:scale-[0.99] disabled:opacity-60"
         >
           {importing ? (
             <>
@@ -197,7 +207,7 @@ export function SummaryTab({ projectName, projectLocalItems }: SummaryTabProps) 
         </button>
 
         {importedSheets.length > 0 && (
-          <div className="mt-3 divide-y divide-[#F1F5FA] border-t border-[#F1F5FA]">
+          <div className="mt-3 divide-y divide-[var(--line-soft)] border-t border-[var(--line-soft)]">
             {importedSheets.map((sheet) => {
               const sub =
                 Math.round(sheet.items.reduce((s, x) => s + (Number(x.amount) || 0), 0) * 100) /
@@ -207,23 +217,25 @@ export function SummaryTab({ projectName, projectLocalItems }: SummaryTabProps) 
                 <div key={sheet.id} className="flex items-center justify-between py-2.5">
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
-                      <span className="truncate text-[13px] font-semibold text-[#0B1220]">
+                      <span className="truncate text-[13px] font-semibold text-[var(--ink-primary)]">
                         {sheet.applicant}
                       </span>
-                      <span className="rounded-full bg-[rgba(22,119,255,0.07)] px-2 py-0.5 text-[10.5px] font-semibold text-[#1677FF]">
+                      <span className="shrink-0 whitespace-nowrap rounded-full bg-[var(--blue-wash)] px-2 py-0.5 text-[10.5px] font-semibold text-[var(--blue-primary)]">
                         {sheet.items.length} 笔 · {imgCount} 图
                       </span>
                     </div>
-                    <p className="mt-0.5 truncate text-[11px] text-[#8C98AC]">{sheet.fileName}</p>
+                    <p className="mt-0.5 truncate text-[11px] text-[var(--ink-muted)]">
+                      {sheet.fileName}
+                    </p>
                   </div>
-                  <div className="flex items-center gap-2 pl-2">
-                    <span className="text-[13.5px] font-semibold text-[#0B1220]">
+                  <div className="flex shrink-0 items-center gap-2 pl-2">
+                    <span className="text-[13.5px] font-semibold text-[var(--ink-primary)]">
                       ¥{sub.toFixed(2)}
                     </span>
                     <button
                       type="button"
                       onClick={() => removeImportedSheet(sheet.id)}
-                      className="rounded-lg p-1.5 text-[#8C98AC] hover:bg-rose-50 hover:text-rose-500"
+                      className="rounded-lg p-1.5 text-[var(--ink-muted)] hover:bg-rose-500/10 hover:text-rose-500"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
@@ -236,23 +248,25 @@ export function SummaryTab({ projectName, projectLocalItems }: SummaryTabProps) 
       </section>
 
       {/* Section 2: Local applicants */}
-      <section className="border-b border-[#EAEFF6] px-6 py-4">
-        <div className="mb-3 flex items-center justify-between">
+      <section className="border-b border-[var(--line-hair)] px-6 py-4">
+        <div className="mb-3 flex items-center justify-between gap-2">
           <div>
-            <span className="text-[11px] font-medium text-[#8C98AC]">第二步</span>
-            <h2 className="mt-0.5 text-[13.5px] font-semibold text-[#0B1220]">
+            <span className="text-[11px] font-medium text-[var(--ink-muted)]">第二步</span>
+            <h2 className="mt-0.5 text-[13.5px] font-semibold text-[var(--ink-primary)]">
               本项目已录入申请人
             </h2>
           </div>
-          <span className="whitespace-nowrap text-[11px] text-[#8C98AC]">点击勾选纳入</span>
+          <span className="shrink-0 whitespace-nowrap text-[11px] text-[var(--ink-muted)]">
+            点击勾选纳入
+          </span>
         </div>
 
         {localGroups.length === 0 ? (
-          <p className="py-3 text-[12px] text-[#8C98AC]">
+          <p className="py-3 text-[12px] text-[var(--ink-muted)]">
             当前项目夹暂无本机记录，可直接导入他人的报销表合并。
           </p>
         ) : (
-          <div className="divide-y divide-[#F1F5FA] border-t border-[#F1F5FA]">
+          <div className="divide-y divide-[var(--line-soft)] border-t border-[var(--line-soft)]">
             {localGroups.map((g) => {
               const checked = !excludedLocal[g.applicant];
               return (
@@ -266,16 +280,20 @@ export function SummaryTab({ projectName, projectLocalItems }: SummaryTabProps) 
                 >
                   <div className="flex items-center gap-2.5">
                     {checked ? (
-                      <CheckSquare className="h-4 w-4 text-[#1677FF]" />
+                      <CheckSquare className="h-4 w-4 text-[var(--blue-primary)]" />
                     ) : (
-                      <Square className="h-4 w-4 text-[#8C98AC]" />
+                      <Square className="h-4 w-4 text-[var(--ink-muted)]" />
                     )}
                     <div>
-                      <div className="text-[13px] font-semibold text-[#0B1220]">{g.applicant}</div>
-                      <div className="text-[11px] text-[#8C98AC]">{g.items.length} 笔本机明细</div>
+                      <div className="text-[13px] font-semibold text-[var(--ink-primary)]">
+                        {g.applicant}
+                      </div>
+                      <div className="text-[11px] text-[var(--ink-muted)]">
+                        {g.items.length} 笔本机明细
+                      </div>
                     </div>
                   </div>
-                  <span className="text-[13.5px] font-semibold text-[#0B1220]">
+                  <span className="text-[13.5px] font-semibold text-[var(--ink-primary)]">
                     ¥{g.total.toFixed(2)}
                   </span>
                 </button>
@@ -291,25 +309,25 @@ export function SummaryTab({ projectName, projectLocalItems }: SummaryTabProps) 
           src={`${import.meta.env.BASE_URL}assets/kingkong-logo.png`}
           alt=""
           aria-hidden="true"
-          className="pointer-events-none absolute right-3 bottom-2 h-[72px] w-[72px] object-contain opacity-[0.045] mix-blend-multiply select-none"
+          className="dock-watermark-img pointer-events-none absolute right-3 bottom-2 h-[72px] w-[72px] select-none"
         />
 
         <div className="relative z-10 flex items-center justify-between gap-2 text-[11.5px]">
-          <strong className="truncate text-[12.5px] font-semibold text-[#0B1220]">
+          <strong className="truncate text-[12.5px] font-semibold text-[var(--ink-primary)]">
             {projectName} · 汇总大表
           </strong>
-          <span className="shrink-0 whitespace-nowrap text-[#4E5B70]">
+          <span className="shrink-0 whitespace-nowrap text-[var(--ink-secondary)]">
             {combinedGroups.length} 人 / {totalItemsCount} 笔
           </span>
         </div>
 
         <div className="relative z-10 mt-3 flex items-center gap-3.5">
           <div className="flex flex-1 flex-col gap-1.5">
-            <div className="flex items-center justify-between text-[11px] text-[#4E5B70]">
+            <div className="flex items-center justify-between text-[11px] text-[var(--ink-secondary)]">
               <span>餐费合计</span>
-              <strong className="font-semibold text-[#0B1220]">¥{formattedGrand}</strong>
+              <strong className="font-semibold text-[var(--ink-primary)]">¥{formattedGrand}</strong>
             </div>
-            <div className="h-1 w-full overflow-hidden rounded-full bg-[rgba(22,119,255,0.14)]">
+            <div className="h-1 w-full overflow-hidden rounded-full bg-[var(--blue-wash)]">
               <div
                 className="dock-bar-fill h-full rounded-full transition-all"
                 style={{ width: combinedGroups.length > 0 ? '100%' : '0%' }}
@@ -321,7 +339,7 @@ export function SummaryTab({ projectName, projectLocalItems }: SummaryTabProps) 
             type="button"
             disabled={combinedGroups.length === 0 || exporting}
             onClick={handleExportMaster}
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-[11px] bg-[#1677FF] px-4 py-2.5 text-[12.5px] font-medium text-white transition hover:bg-[#0958D9] active:scale-[0.98] disabled:bg-[#CBD5E1]"
+            className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[11px] bg-[#1677FF] px-4 py-2.5 text-[12.5px] font-medium text-white transition hover:bg-[#0958D9] active:scale-[0.98] disabled:opacity-40"
           >
             {exporting ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -332,9 +350,9 @@ export function SummaryTab({ projectName, projectLocalItems }: SummaryTabProps) 
           </button>
         </div>
 
-        <div className="relative z-10 mt-3 flex items-center justify-between text-[10.5px] text-[#8C98AC]">
+        <div className="relative z-10 mt-3 flex items-center justify-between gap-2 text-[10.5px] text-[var(--ink-muted)]">
           <span>右侧按人横向排图 · 保留高清原图</span>
-          <span>小计与总计自动算好</span>
+          <span className="shrink-0 whitespace-nowrap">小计与总计自动算好</span>
         </div>
       </section>
     </div>

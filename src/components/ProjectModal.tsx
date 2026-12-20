@@ -54,22 +54,22 @@ export function ProjectModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B1220]/36 p-5 backdrop-blur-md"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B1220]/45 p-5 backdrop-blur-md"
       onClick={onClose}
     >
       <div
-        className="modal-animate flex max-h-[82dvh] w-full max-w-[380px] flex-col rounded-[28px] bg-white p-6 shadow-[0_30px_70px_rgba(11,18,32,0.2)]"
+        className="modal-animate flex max-h-[82dvh] w-full max-w-[380px] flex-col rounded-[28px] border border-[var(--line-hair)] bg-[var(--bg-modal)] p-6 shadow-[0_30px_70px_rgba(0,0,0,0.28)]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-[#EAEFF6] pb-3.5">
+        <div className="flex items-center justify-between border-b border-[var(--line-hair)] pb-3.5">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[rgba(22,119,255,0.08)] text-[#1677FF]">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[var(--blue-wash)] text-[var(--blue-primary)]">
               <FolderOpen className="h-4 w-4" />
             </div>
             <div>
-              <div className="text-[15px] font-semibold text-[#0B1220]">项目夹管理</div>
-              <div className="mt-0.5 text-[11.5px] text-[#8C98AC]">
+              <div className="text-[15px] font-semibold text-[var(--ink-primary)]">项目夹管理</div>
+              <div className="mt-0.5 text-[11.5px] text-[var(--ink-muted)]">
                 按不同拍摄项目分别记账与导出
               </div>
             </div>
@@ -78,7 +78,7 @@ export function ProjectModal({
             type="button"
             onClick={onClose}
             aria-label="关闭"
-            className="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full bg-[#F7F9FC] text-[16px] text-[#4E5B70]"
+            className="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full bg-[var(--bg-surface)] text-[16px] text-[var(--ink-secondary)]"
           >
             ×
           </button>
@@ -94,13 +94,13 @@ export function ProjectModal({
             onKeyDown={(e) => {
               if (e.key === 'Enter') handleCreate();
             }}
-            className="min-w-0 flex-1 rounded-xl bg-[#F7F9FC] px-3 py-2 text-[13px] font-medium text-[#0B1220] outline-none ring-1 ring-[#EAEFF6] placeholder:font-normal placeholder:text-[#8C98AC] focus:bg-white focus:ring-[#1677FF]"
+            className="min-w-0 flex-1 rounded-xl bg-[var(--bg-surface)] px-3 py-2 text-[13px] font-medium text-[var(--ink-primary)] outline-none ring-1 ring-[var(--line-hair)] placeholder:font-normal placeholder:text-[var(--ink-muted)] focus:bg-[var(--bg-phone)] focus:ring-[var(--blue-primary)]"
           />
           <button
             type="button"
             disabled={!newName.trim()}
             onClick={handleCreate}
-            className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl bg-[#1677FF] px-3.5 py-2 text-[12.5px] font-semibold text-white transition hover:bg-[#0958D9] active:scale-95 disabled:bg-[#CBD5E1]"
+            className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-xl bg-[#1677FF] px-3.5 py-2 text-[12.5px] font-semibold text-white transition hover:bg-[#0958D9] active:scale-95 disabled:opacity-40"
           >
             <Plus className="h-3.5 w-3.5" />
             新建
@@ -121,8 +121,8 @@ export function ProjectModal({
                 key={proj.id}
                 className={`rounded-2xl border px-3.5 py-2.5 transition ${
                   isActive
-                    ? 'border-[#1677FF] bg-[#F4F8FF]'
-                    : 'border-[#EAEFF6] bg-white hover:border-[#CBD5E1]'
+                    ? 'border-[var(--blue-primary)] bg-[var(--blue-wash)]'
+                    : 'border-[var(--line-hair)] bg-[var(--bg-phone)]'
                 }`}
               >
                 {isEditing ? (
@@ -136,7 +136,7 @@ export function ProjectModal({
                         if (e.key === 'Enter') commitRename(proj.id);
                         if (e.key === 'Escape') setEditingId(null);
                       }}
-                      className="min-w-0 flex-1 rounded-lg bg-white px-2.5 py-1.5 text-[13px] font-semibold text-[#0B1220] outline-none ring-1 ring-[#1677FF]"
+                      className="min-w-0 flex-1 rounded-lg bg-[var(--bg-phone)] px-2.5 py-1.5 text-[13px] font-semibold text-[var(--ink-primary)] outline-none ring-1 ring-[var(--blue-primary)]"
                     />
                     <button
                       type="button"
@@ -157,7 +157,7 @@ export function ProjectModal({
                       className="min-w-0 flex-1 text-left"
                     >
                       <div className="flex items-center gap-1.5">
-                        <span className="truncate text-[13.5px] font-semibold text-[#0B1220]">
+                        <span className="truncate text-[13.5px] font-semibold text-[var(--ink-primary)]">
                           {proj.name}
                         </span>
                         {isActive && (
@@ -167,7 +167,7 @@ export function ProjectModal({
                           </span>
                         )}
                       </div>
-                      <div className="mt-0.5 text-[11px] text-[#8C98AC]">
+                      <div className="mt-0.5 text-[11px] text-[var(--ink-muted)]">
                         {projItems.length} 笔明细 · 合计 ¥{total.toFixed(2)}
                       </div>
                     </button>
@@ -177,7 +177,7 @@ export function ProjectModal({
                         type="button"
                         onClick={() => startRename(proj)}
                         aria-label="重命名项目"
-                        className="rounded-lg p-1.5 text-[#8C98AC] hover:bg-white hover:text-[#1677FF]"
+                        className="rounded-lg p-1.5 text-[var(--ink-muted)] hover:bg-[var(--bg-surface)] hover:text-[var(--blue-primary)]"
                         title="重命名"
                       >
                         <Pencil className="h-3.5 w-3.5" />
@@ -187,7 +187,7 @@ export function ProjectModal({
                           type="button"
                           onClick={() => onDelete(proj.id)}
                           aria-label="删除项目"
-                          className="rounded-lg p-1.5 text-[#8C98AC] hover:bg-rose-50 hover:text-rose-500"
+                          className="rounded-lg p-1.5 text-[var(--ink-muted)] hover:bg-rose-500/10 hover:text-rose-500"
                           title="删除项目"
                         >
                           <Trash2 className="h-3.5 w-3.5" />

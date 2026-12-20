@@ -17,23 +17,23 @@ export function InstallGuideModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B1220]/36 p-6 backdrop-blur-md"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B1220]/45 p-6 backdrop-blur-md"
       onClick={onClose}
     >
       <div
-        className="modal-animate w-full max-w-[368px] rounded-[28px] bg-white p-6 shadow-[0_30px_70px_rgba(11,18,32,0.2)]"
+        className="modal-animate w-full max-w-[368px] rounded-[28px] border border-[var(--line-hair)] bg-[var(--bg-modal)] p-6 shadow-[0_30px_70px_rgba(0,0,0,0.28)]"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between border-b border-[#EAEFF6] pb-3.5">
+        <div className="flex items-center justify-between border-b border-[var(--line-hair)] pb-3.5">
           <div className="flex items-center gap-2.5">
             <img
               src={`${import.meta.env.BASE_URL}assets/kingkong-logo.png`}
               alt="KINGKONG"
-              className="h-[26px] w-[26px] object-contain mix-blend-multiply"
+              className="brand-logo h-[26px] w-[26px]"
             />
             <div>
-              <div className="text-[15px] font-semibold text-[#0B1220]">添加到手机主屏幕</div>
-              <div className="mt-0.5 text-[11.5px] text-[#8C98AC]">
+              <div className="text-[15px] font-semibold text-[var(--ink-primary)]">添加到手机主屏幕</div>
+              <div className="mt-0.5 text-[11.5px] text-[var(--ink-muted)]">
                 像手机 App 一样全屏打开使用
               </div>
             </div>
@@ -42,7 +42,7 @@ export function InstallGuideModal({
             type="button"
             onClick={onClose}
             aria-label="关闭"
-            className="flex h-[30px] w-[30px] items-center justify-center rounded-full bg-[#F7F9FC] text-[16px] text-[#4E5B70]"
+            className="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full bg-[var(--bg-surface)] text-[16px] text-[var(--ink-secondary)]"
           >
             ×
           </button>
@@ -59,10 +59,10 @@ export function InstallGuideModal({
           </button>
         )}
 
-        <div className="mt-4 space-y-3 text-[12px] leading-relaxed text-[#4E5B70]">
-          <div className="border-b border-[#F1F5FA] pb-3">
-            <div className="mb-1 flex items-center gap-1.5 font-semibold text-[#0B1220]">
-              <Share className="h-3.5 w-3.5 text-[#1677FF]" />
+        <div className="mt-4 space-y-3 text-[12px] leading-relaxed text-[var(--ink-secondary)]">
+          <div className="border-b border-[var(--line-soft)] pb-3">
+            <div className="mb-1 flex items-center gap-1.5 font-semibold text-[var(--ink-primary)]">
+              <Share className="h-3.5 w-3.5 text-[var(--blue-primary)]" />
               iPhone / iPad（Safari 浏览器）
             </div>
             <p>1. 点击底部工具栏中间的「分享」按钮。</p>
@@ -70,8 +70,8 @@ export function InstallGuideModal({
           </div>
 
           <div>
-            <div className="mb-1 flex items-center gap-1.5 font-semibold text-[#0B1220]">
-              <PlusSquare className="h-3.5 w-3.5 text-[#1677FF]" />
+            <div className="mb-1 flex items-center gap-1.5 font-semibold text-[var(--ink-primary)]">
+              <PlusSquare className="h-3.5 w-3.5 text-[var(--blue-primary)]" />
               Android（Chrome / Edge / 夸克等）
             </div>
             <p>1. 点击浏览器菜单（⋮）或底部分享按钮。</p>
