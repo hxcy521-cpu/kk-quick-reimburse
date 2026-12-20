@@ -87,13 +87,13 @@ export function extractSparseAmount(rawText: string): number | null {
   const txt = rawText.replace(/\s+/g, ' ').trim();
   if (!txt) return null;
 
-  // 1. Highest priority: negative payment amount like -885.00, -95.35, -218.01, -192.65
-  // Collect all plausible negative decimals; prefer the first substantial one (>= 0.5)
+  // 1. Highest priority: negative payment amount like -885.00, -72.30, -95.35, -218.01, -192.65, -1,280.50
+  // Collect all plausible negative decimals; prefer the first substantial one (>= 1)
   // so a tiny discount like "-0.10" below the hero amount never overrides the main paid amount.
   const negValues: number[] = [];
-  const negMatches = txt.matchAll(/(?:^|[\s¥￥])-(\d{1,5}\.\d{1,2})(?![\d.])/g);
+  const negMatches = txt.matchAll(/(?:^|[\s¥￥])-(\d{1,3}(?:,\d{3})*\.\d{1,2}|\d{1,5}\.\d{1,2})(?![\d.])/g);
   for (const m of negMatches) {
-    const val = parseFloat(m[1]);
+    const val = parseFloat(m[1].replace(/,/g, ''));
     if (isPlausibleMealAmount(val)) {
       negValues.push(Math.round(val * 100) / 100);
     }
@@ -104,27 +104,28 @@ export function extractSparseAmount(rawText: string): number | null {
   }
 
   // 2. Currency-prefixed amount like ¥123.20 or ¥38.5
-  const yenMatches = txt.matchAll(/[¥￥](\d{1,5}(?:\.\d{1,2})?)(?![\d.])/g);
+  const yenMatches = txt.matchAll(/[¥￥](\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?|\d{1,5}(?:\.\d{1,2})?)(?![\d.])/g);
   for (const m of yenMatches) {
-    const val = parseFloat(m[1]);
+    const val = parseFloat(m[1].replace(/,/g, ''));
     if (isPlausibleMealAmount(val)) {
       return Math.round(val * 100) / 100;
     }
   }
 
   // 2.5 Standalone centered decimal line (when WeChat Pay thick minus sign is dropped)
+  // Strictly requires 2 decimal places so stray integer noise (like "242") is NEVER accepted.
   for (const line of rawText.split(/\r?\n/)) {
-    const m = line.trim().match(/^-?(\d{1,5}\.\d{2})$/);
+    const m = line.trim().match(/^-?(\d{1,3}(?:,\d{3})*\.\d{2}|\d{1,5}\.\d{2})$/);
     if (m) {
-      const val = parseFloat(m[1]);
+      const val = parseFloat(m[1].replace(/,/g, ''));
       if (isPlausibleMealAmount(val)) {
         return Math.round(val * 100) / 100;
       }
     }
   }
 
-  // 3. Fallback to standard parser
-  return parseReceiptText(rawText).amount;
+  // Do NOT fall back to loose integer parsing on sparse whitelist noise
+  return null;
 }
 
 export async function recognizeReceipt(
@@ -149,15 +150,16 @@ export async function recognizeReceipt(
       const engWorker = await getEngSparseWorker();
       const { width, height } = await getImageDimensions(blob);
 
-      // For WeChat/Alipay bill details, hero amount sits cleanly in 14%..42% height
-      // (stops above Alipay's "广发银行立减金 -0.10" line!)
+      // Cover 14%..54% height so both standard WeChat/Alipay bills (26%..34%)
+      // AND WeChat "服务 · 交易详情" with top mini-program cards (45%..49%) are captured.
+      // Substantial-amount priority in extractSparseAmount still ignores lower "-0.10" discounts.
       const upperRect =
         width > 0 && height > 0
           ? {
               left: Math.round(width * 0.1),
               top: Math.round(height * 0.14),
               width: Math.round(width * 0.8),
-              height: Math.round(height * (isBillDetail ? 0.3 : 0.38)),
+              height: Math.round(height * 0.4),
             }
           : undefined;
 
@@ -223,7 +225,7 @@ function extractAmount(text: string): number | null {
   const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
 
   const highPriorityKeywords =
-    /实付|实收|支付成功|付款金额|交易金额|消费金额|合计|总计|应付|小计|已支付/;
+    /实付|实收|支付成功|付款金额|交易金额|消费金额|价税合计|合计|总计|应付|小计|已支付/;
   const secondaryKeywords = /订单金额|金额/;
   // Explicitly exclude foreign currency lines, exchange rates, list prices, discounts, and IDs
   const excludeLineKeywords =
@@ -239,7 +241,7 @@ function extractAmount(text: string): number | null {
     // 1. Keyword + optional currency/minus symbol + number (handles "实付款29.8", "合计已优惠5元¥123.2")
     if (hasHighKw || hasSecondaryKw) {
       const yenAfterKw = compact.match(
-        /(?:实付金额|实付款|实付|支付金额|付款金额|交易金额|消费金额|订单金额|合计|总计|应付|小计|金额)[^¥￥]{0,12}[¥￥](\d{1,6}(?:,\d{3})*(?:\.\d{1,2})?)/
+        /(?:实付金额|实付款|实付|支付金额|付款金额|交易金额|消费金额|价税合计|订单金额|合计|总计|应付|小计|金额)[^¥￥]{0,14}[¥￥](\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?|\d{1,6}(?:\.\d{1,2})?)/
       );
       if (yenAfterKw) {
         const val = parseFloat(yenAfterKw[1].replace(/,/g, ''));

@@ -63,7 +63,7 @@ export async function getAllItems(): Promise<ReimbursementItem[]> {
     }
     await tx.done;
   }
-  return normalized.sort((a, b) => a.sortOrder - b.sortOrder || a.createdAt - b.createdAt);
+  return normalized.sort((a, b) => b.createdAt - a.createdAt || b.sortOrder - a.sortOrder);
 }
 
 export async function saveItem(item: ReimbursementItem): Promise<void> {

@@ -289,7 +289,7 @@ export default function App() {
       createdItems.push(item);
     }
 
-    setAllItems((prev) => [...prev, ...createdItems]);
+    setAllItems((prev) => [...createdItems.slice().reverse(), ...prev]);
     const nextApplicants = await getSavedApplicants();
     setSavedApplicants(nextApplicants);
 
@@ -345,7 +345,7 @@ export default function App() {
       sortOrder: baseOrder,
     };
     await saveItem(item);
-    setAllItems((prev) => [...prev, item]);
+    setAllItems((prev) => [item, ...prev]);
   };
 
   const handleUpdateItem = async (updated: ReimbursementItem) => {
