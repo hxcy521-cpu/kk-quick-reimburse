@@ -1,7 +1,8 @@
 @import "tailwindcss";
 
-:root {
-  color-scheme: light dark;
+:root,
+html[data-theme="light"] {
+  color-scheme: light;
   --bg-gallery: #F4F6FA;
   --bg-phone: #FFFFFF;
   --bg-surface: #F7F9FC;
@@ -24,28 +25,27 @@
   --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "PingFang SC", "Helvetica Neue", "Inter", sans-serif;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg-gallery: #050911;
-    --bg-phone: #0B1220;
-    --bg-surface: #131D2E;
-    --bg-surface-soft: rgba(19, 29, 46, 0.78);
-    --bg-glass: rgba(11, 18, 32, 0.92);
-    --bg-modal: #111A2B;
-    --bg-dock-mid: #101C32;
-    --bg-update: rgba(22, 119, 255, 0.16);
-    --border-update: rgba(59, 155, 255, 0.28);
-    --ink-primary: #F1F5F9;
-    --ink-secondary: #94A3B8;
-    --ink-muted: #64748B;
-    --line-hair: #1E293B;
-    --line-soft: #162032;
-    --blue-primary: #3B9BFF;
-    --blue-deep: #60A5FA;
-    --blue-sky: #60A5FA;
-    --blue-wash: rgba(59, 155, 255, 0.14);
-    --blue-wash-hover: rgba(59, 155, 255, 0.22);
-  }
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --bg-gallery: #050911;
+  --bg-phone: #0B1220;
+  --bg-surface: #131D2E;
+  --bg-surface-soft: rgba(19, 29, 46, 0.78);
+  --bg-glass: rgba(11, 18, 32, 0.92);
+  --bg-modal: #111A2B;
+  --bg-dock-mid: #101C32;
+  --bg-update: rgba(22, 119, 255, 0.16);
+  --border-update: rgba(59, 155, 255, 0.28);
+  --ink-primary: #F1F5F9;
+  --ink-secondary: #94A3B8;
+  --ink-muted: #64748B;
+  --line-hair: #1E293B;
+  --line-soft: #162032;
+  --blue-primary: #3B9BFF;
+  --blue-deep: #60A5FA;
+  --blue-sky: #60A5FA;
+  --blue-wash: rgba(59, 155, 255, 0.14);
+  --blue-wash-hover: rgba(59, 155, 255, 0.22);
 }
 
 @layer base {
@@ -123,26 +123,28 @@
   display: none;
 }
 
-@media (prefers-color-scheme: dark) {
-  .brand-logo {
-    mix-blend-mode: screen;
-    filter: invert(1) brightness(1.85);
-  }
+html[data-theme="dark"] .brand-logo {
+  mix-blend-mode: screen;
+  filter: invert(1) brightness(1.85);
+}
 
-  .dock-watermark-img {
-    mix-blend-mode: screen;
-    filter: invert(1) brightness(1.8);
-    opacity: 0.06;
-  }
+html[data-theme="dark"] .dock-watermark-img {
+  mix-blend-mode: screen;
+  filter: invert(1) brightness(1.8);
+  opacity: 0.06;
+}
 
-  .hero-dining-visual {
-    display: none;
-  }
+/* Keep the signature 3D metallic plate & crystal glass visible in dark mode
+   with seamless obsidian-silver styling and zero white rectangle */
+html[data-theme="dark"] .hero-dining-visual .model-img {
+  mix-blend-mode: screen;
+  filter: invert(0.93) hue-rotate(180deg) brightness(0.96) contrast(1.12);
+  opacity: 0.88;
+}
 
-  .hero-dark-glow {
-    display: block;
-    background: radial-gradient(circle at 75% 45%, rgba(59, 155, 255, 0.2) 0%, rgba(22, 119, 255, 0.06) 45%, transparent 72%);
-  }
+html[data-theme="dark"] .hero-dark-glow {
+  display: block;
+  background: radial-gradient(circle at 78% 48%, rgba(59, 155, 255, 0.14) 0%, transparent 65%);
 }
 
 .live-dot {

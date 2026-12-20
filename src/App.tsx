@@ -7,10 +7,12 @@ import {
   Images,
   Layers,
   Loader2,
+  Moon,
   Plus,
   ReceiptText,
   RefreshCw,
   Smartphone,
+  Sun,
   Trash2,
 } from 'lucide-react';
 import { registerSW } from 'virtual:pwa-register';
@@ -44,6 +46,7 @@ import { ProjectModal } from './components/ProjectModal';
 import { DuplicateModal, type DuplicateConflict } from './components/DuplicateModal';
 
 type ActiveTab = 'personal' | 'summary';
+type ThemeMode = 'light' | 'dark';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -52,6 +55,13 @@ interface BeforeInstallPromptEvent extends Event {
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('personal');
+  const [theme, setTheme] = useState<ThemeMode>(() => {
+    try {
+      return localStorage.getItem('kk-theme') === 'dark' ? 'dark' : 'light';
+    } catch {
+      return 'light';
+    }
+  });
   const [projects, setProjects] = useState<ProjectFolder[]>([
     { id: DEFAULT_PROJECT_ID, name: DEFAULT_PROJECT_NAME, createdAt: Date.now() },
   ]);
@@ -76,6 +86,19 @@ export default function App() {
   const updateSwRef = useRef<((reloadPage?: boolean) => Promise<void>) | null>(null);
   const [duplicateQueue, setDuplicateQueue] = useState<DuplicateConflict[]>([]);
   const allItemsRef = useRef<ReimbursementItem[]>([]);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    const meta = document.getElementById('theme-color-meta');
+    if (meta) {
+      meta.setAttribute('content', theme === 'dark' ? '#0B1220' : '#FFFFFF');
+    }
+    try {
+      localStorage.setItem('kk-theme', theme);
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [theme]);
 
   useEffect(() => {
     allItemsRef.current = allItems;
@@ -546,14 +569,30 @@ export default function App() {
             </span>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setInstallOpen(true)}
-            className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-[var(--bg-surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--ink-secondary)] transition hover:bg-[var(--blue-wash)] hover:text-[var(--blue-primary)] active:scale-95"
-          >
-            <Smartphone className="h-3 w-3 text-[var(--blue-primary)]" />
-            存到主屏
-          </button>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'))}
+              aria-label={theme === 'dark' ? '切换浅色模式' : '切换暗黑模式'}
+              title={theme === 'dark' ? '切换浅色模式' : '切换暗黑模式'}
+              className="inline-flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-full bg-[var(--bg-surface)] text-[var(--ink-secondary)] transition hover:bg-[var(--blue-wash)] hover:text-[var(--blue-primary)] active:scale-95"
+            >
+              {theme === 'dark' ? (
+                <Sun className="h-3.5 w-3.5 text-amber-400" />
+              ) : (
+                <Moon className="h-3.5 w-3.5 text-[var(--blue-primary)]" />
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setInstallOpen(true)}
+              className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-[var(--bg-surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--ink-secondary)] transition hover:bg-[var(--blue-wash)] hover:text-[var(--blue-primary)] active:scale-95"
+            >
+              <Smartphone className="h-3 w-3 text-[var(--blue-primary)]" />
+              存到主屏
+            </button>
+          </div>
         </div>
 
         {/* Project Folder Switcher Strip */}
@@ -705,25 +744,23 @@ export default function App() {
                 )}
               </div>
 
-              {/* Right: Capture Actions */}
+              {/* Right: Capture Actions (Layout B: 3 equal-sized buttons) */}
               <div className="flex flex-col justify-between pl-3.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-medium text-[var(--ink-muted)]">录入凭证</span>
+                <span className="text-[11px] font-medium text-[var(--ink-muted)]">录入凭证</span>
+
+                <div className="my-2 grid grid-cols-3 gap-1.5">
                   <button
                     type="button"
                     onClick={handleAddManualItem}
-                    className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap text-[11px] font-medium text-[var(--blue-primary)]"
+                    className="flex flex-col items-center justify-center gap-1 whitespace-nowrap rounded-[11px] bg-[var(--bg-surface)] py-2 text-[11px] font-semibold text-[var(--ink-secondary)] ring-1 ring-[var(--line-hair)] transition hover:text-[var(--blue-primary)] active:scale-[0.97]"
                   >
-                    <Plus className="h-3 w-3" />
-                    手添
+                    <Plus className="h-4 w-4 text-[var(--blue-primary)]" />
+                    手动
                   </button>
-                </div>
-
-                <div className="my-2 grid grid-cols-2 gap-1.5">
                   <button
                     type="button"
                     onClick={() => cameraInputRef.current?.click()}
-                    className="flex flex-col items-center justify-center gap-1 whitespace-nowrap rounded-[11px] bg-[#1677FF] py-2 text-[11.5px] font-medium text-white transition hover:bg-[#0958D9] active:scale-[0.97]"
+                    className="flex flex-col items-center justify-center gap-1 whitespace-nowrap rounded-[11px] bg-[#1677FF] py-2 text-[11px] font-medium text-white transition hover:bg-[#0958D9] active:scale-[0.97]"
                   >
                     <Camera className="h-4 w-4" />
                     拍照
@@ -731,7 +768,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => galleryInputRef.current?.click()}
-                    className="flex flex-col items-center justify-center gap-1 whitespace-nowrap rounded-[11px] bg-[var(--blue-wash)] py-2 text-[11.5px] font-semibold text-[var(--blue-primary)] transition hover:bg-[var(--blue-wash-hover)] active:scale-[0.97]"
+                    className="flex flex-col items-center justify-center gap-1 whitespace-nowrap rounded-[11px] bg-[var(--blue-wash)] py-2 text-[11px] font-semibold text-[var(--blue-primary)] transition hover:bg-[var(--blue-wash-hover)] active:scale-[0.97]"
                   >
                     <Images className="h-4 w-4" />
                     相册
