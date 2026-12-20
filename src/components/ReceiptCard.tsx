@@ -15,6 +15,7 @@ import type { ReimbursementItem } from '../types';
 interface ReceiptCardProps {
   item: ReimbursementItem;
   displayNumber: number;
+  isDuplicate?: boolean;
   onUpdate: (updated: ReimbursementItem) => void;
   onDelete: (id: string) => void;
   onReOcr: (item: ReimbursementItem) => void;
@@ -24,6 +25,7 @@ interface ReceiptCardProps {
 export function ReceiptCard({
   item,
   displayNumber,
+  isDuplicate = false,
   onUpdate,
   onDelete,
   onReOcr,
@@ -94,6 +96,12 @@ export function ReceiptCard({
           {item.ocrStatus === 'done' && item.imageWidth > 0 && item.amount > 0 && (
             <span className="whitespace-nowrap text-[11px] font-medium text-[var(--ink-muted)]">
               高清原图
+            </span>
+          )}
+          {isDuplicate && (
+            <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-amber-500/15 px-2 py-0.5 text-[10.5px] font-semibold text-amber-600 dark:text-amber-400">
+              <AlertCircle className="h-3 w-3" />
+              同日同额
             </span>
           )}
         </div>

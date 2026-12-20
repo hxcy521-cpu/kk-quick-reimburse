@@ -41,6 +41,7 @@ import { ReceiptCard } from './components/ReceiptCard';
 import { SummaryTab } from './components/SummaryTab';
 import { InstallGuideModal } from './components/InstallGuideModal';
 import { ProjectModal } from './components/ProjectModal';
+import { DuplicateModal, type DuplicateConflict } from './components/DuplicateModal';
 
 type ActiveTab = 'personal' | 'summary';
 
@@ -73,6 +74,12 @@ export default function App() {
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [needUpdate, setNeedUpdate] = useState(false);
   const updateSwRef = useRef<((reloadPage?: boolean) => Promise<void>) | null>(null);
+  const [duplicateQueue, setDuplicateQueue] = useState<DuplicateConflict[]>([]);
+  const allItemsRef = useRef<ReimbursementItem[]>([]);
+
+  useEffect(() => {
+    allItemsRef.current = allItems;
+  }, [allItems]);
 
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const galleryInputRef = useRef<HTMLInputElement>(null);
@@ -177,6 +184,25 @@ export default function App() {
     return Math.round(sum * 100) / 100;
   }, [currentItems]);
 
+  // Identify any items sharing exact same date + same amount (>0) within current project & applicant
+  const duplicateIdSet = useMemo(() => {
+    const keyMap = new Map<string, string[]>();
+    for (const item of currentItems) {
+      if (!item.date || !(item.amount > 0)) continue;
+      const key = `${item.date}|${item.amount.toFixed(2)}`;
+      const arr = keyMap.get(key) ?? [];
+      arr.push(item.id);
+      keyMap.set(key, arr);
+    }
+    const dupIds = new Set<string>();
+    for (const ids of keyMap.values()) {
+      if (ids.length > 1) {
+        for (const id of ids) dupIds.add(id);
+      }
+    }
+    return dupIds;
+  }, [currentItems]);
+
   const formattedTotal = currentTotal.toLocaleString('zh-CN', {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
@@ -265,6 +291,7 @@ export default function App() {
     const createdItems: ReimbursementItem[] = [];
     const baseOrder = allItems.length > 0 ? Math.max(...allItems.map((i) => i.sortOrder)) + 1 : 1;
     const nowTs = Date.now();
+    const detectedConflicts: DuplicateConflict[] = [];
 
     for (let idx = 0; idx < fileArr.length; idx++) {
       const file = fileArr[idx];
@@ -290,7 +317,9 @@ export default function App() {
       createdItems.push(item);
     }
 
-    setAllItems((prev) => [...createdItems.slice().reverse(), ...prev]);
+    const withNew = [...createdItems.slice().reverse(), ...allItemsRef.current];
+    allItemsRef.current = withNew;
+    setAllItems(withNew);
     const nextApplicants = await getSavedApplicants();
     setSavedApplicants(nextApplicants);
 
@@ -313,7 +342,32 @@ export default function App() {
           ocrRawText: res.rawText,
         };
         await saveItem(updated);
-        setAllItems((prev) => prev.map((x) => (x.id === updated.id ? updated : x)));
+        const nextAll = allItemsRef.current.map((x) => (x.id === updated.id ? updated : x));
+        allItemsRef.current = nextAll;
+        setAllItems(nextAll);
+
+        // Duplicate check: same project + same applicant + same date + same amount (> 0)
+        if (updated.date && updated.amount > 0) {
+          const scopeAsc = nextAll
+            .filter((x) => x.projectId === currentProjectId && x.applicant === activeApplicant)
+            .sort((a, b) => a.createdAt - b.createdAt || a.sortOrder - b.sortOrder);
+          const matchIdx = scopeAsc.findIndex(
+            (x) =>
+              x.id !== updated.id &&
+              x.date === updated.date &&
+              x.amount > 0 &&
+              x.amount.toFixed(2) === updated.amount.toFixed(2)
+          );
+          const newIdx = scopeAsc.findIndex((x) => x.id === updated.id);
+          if (matchIdx >= 0 && newIdx >= 0) {
+            detectedConflicts.push({
+              newItem: updated,
+              newNumber: newIdx + 1,
+              existingItem: scopeAsc[matchIdx],
+              existingNumber: matchIdx + 1,
+            });
+          }
+        }
       } catch {
         const failed: ReimbursementItem = { ...target, ocrStatus: 'error' };
         await saveItem(failed);
@@ -322,7 +376,11 @@ export default function App() {
     }
 
     setOcrBanner(null);
-    showToast(`已完成 ${createdItems.length} 张凭证识别，请核对金额与日期`);
+    if (detectedConflicts.length > 0) {
+      setDuplicateQueue((prev) => [...prev, ...detectedConflicts]);
+    } else {
+      showToast(`已完成 ${createdItems.length} 张凭证识别，请核对金额与日期`);
+    }
   };
 
   const handleAddManualItem = async () => {
@@ -404,11 +462,30 @@ export default function App() {
     showToast(`已清空「${trimmedApplicant}」在本项目的记录`);
   };
 
+  const handleDeleteDuplicate = async (itemId: string) => {
+    await deleteItem(itemId);
+    setAllItems((prev) => prev.filter((x) => x.id !== itemId));
+    setDuplicateQueue((prev) => prev.filter((c) => c.newItem.id !== itemId));
+    showToast('已删除重复上传的记录');
+  };
+
+  const handleKeepDuplicate = (itemId: string) => {
+    setDuplicateQueue((prev) => prev.filter((c) => c.newItem.id !== itemId));
+    showToast('已保留两笔记录');
+  };
+
   const handleExportSingle = async () => {
     const activeApplicant = ensureApplicantReady();
     if (!activeApplicant) return;
     if (currentItems.length === 0) {
       showToast('当前项目夹下还没有报销记录');
+      return;
+    }
+    const zeroCount = currentItems.filter((x) => !x.amount || x.amount <= 0).length;
+    if (
+      zeroCount > 0 &&
+      !window.confirm(`当前有 ${zeroCount} 笔记录金额为 0，确认仍要继续导出吗？`)
+    ) {
       return;
     }
     setExporting(true);
@@ -720,6 +797,7 @@ export default function App() {
                     key={item.id}
                     item={item}
                     displayNumber={currentItems.length - idx}
+                    isDuplicate={duplicateIdSet.has(item.id)}
                     onUpdate={handleUpdateItem}
                     onDelete={handleDeleteItem}
                     onReOcr={handleReOcr}
@@ -890,6 +968,13 @@ export default function App() {
           </div>
         </div>
       )}
+
+      {/* Duplicate Alert Modal */}
+      <DuplicateModal
+        conflicts={duplicateQueue}
+        onDeleteNew={handleDeleteDuplicate}
+        onKeepBoth={handleKeepDuplicate}
+      />
 
       {/* Project Folder Manager Modal */}
       <ProjectModal

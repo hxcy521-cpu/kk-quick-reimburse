@@ -72,32 +72,32 @@ export function detectReceiptPlatform(rawText: string): ReceiptPlatform {
     return 'e_invoice';
   }
 
-  // 2. WeChat Pay bill detail / transaction detail
+  // 2. WeChat Pay bill detail / transaction detail (Simplified + Traditional Chinese)
   const wechatSignals = [
-    /本服务由财付通提供/,
-    /全部账单/,
-    /账单服务/,
-    /收单机构/,
-    /商户全称/,
-    /交易详情/,
-    /发起群收款/,
-    /当前状态/,
+    /本服务由财付通提供|本服務由財付通提供/,
+    /全部账单|全部賬單/,
+    /账单服务|賬單服務/,
+    /收单机构|收單機構/,
+    /商户全称|商戶全稱/,
+    /交易详情|交易詳情/,
+    /发起群收款|發起群收款/,
+    /当前状态|當前狀態/,
     /支付成功/,
   ].filter((p) => p.test(c)).length;
   if (wechatSignals >= 2) {
     return 'wechat_bill';
   }
 
-  // 3. Alipay bill detail
+  // 3. Alipay bill detail (Simplified + Traditional Chinese)
   const alipaySignals = [
-    /账单详情/,
-    /账单管理/,
-    /我的消费图鉴/,
-    /查看扣款顺序/,
+    /账单详情|賬單詳情/,
+    /账单管理|賬單管理/,
+    /我的消费图鉴|我的消費圖鑑/,
+    /查看扣款顺序|查看扣款順序/,
     /交易成功/,
-    /超优汇率/,
+    /超优汇率|超優匯率/,
     /付款方式/,
-    /花呗/,
+    /花呗|花唄/,
   ].filter((p) => p.test(c)).length;
   if (alipaySignals >= 2) {
     return 'alipay_bill';
@@ -420,18 +420,19 @@ function extractAmount(text: string, platform: ReceiptPlatform): number | null {
 
   const highPriorityKeywords =
     platform === 'ecommerce'
-      ? /实付款|实付金额|实付|实际支付|已支付/
-      : /实付金额|实付款|实付|实际支付|实收|支付成功|付款金额|交易金额|消费金额|价税合计|合计|总计|应付|小计|已支付/;
+      ? /实付款|實付款|实付金额|實付金額|实付|實付|实际支付|實際支付|已支付/
+      : /实付金额|實付金額|实付款|實付款|实付|實付|实际支付|實際支付|实收|支付成功|付款金额|付款金額|交易金额|交易金額|消费金额|消費金額|价税合计|價稅合計|合计|合計|总计|總計|应付|應付|小计|小計|已支付/;
 
-  const secondaryKeywords = /订单金额|商品总价|金额/;
+  const secondaryKeywords = /订单金额|訂單金額|商品总价|商品總價|金额|金額/;
 
-  // Platform-aware exclusions: never mistake foreign prices, balances, discounts, fees, mileage, or IDs for paid RMB
+  // Platform-aware exclusions: never mistake HK/Macau/foreign prices (HKD/MOP/USD/etc.),
+  // exchange rates, balances, discounts, fees, mileage, or IDs for paid RMB
   const excludeLineKeywords =
     platform === 'food_delivery'
-      ? /标价|原价|打包费|配送费|已优惠|满减|立减|红包|抵扣|余额|积分|单号|订单号|电话|手机|卡号|起送/
+      ? /标价|標價|原价|原價|打包费|配送费|已优惠|已優惠|满减|立减|红包|抵扣|余额|积分|单号|订单号|电话|手机|卡号|起送/
       : platform === 'travel_taxi'
         ? /公里|km|分钟|优惠券|立减|红包|抵扣|余额|积分|单号|订单号|车牌|电话|手机/
-        : /标价|原价|港币|HKD|美元|USD|日元|JPY|英镑|GBP|欧元|EUR|汇率|节省|优惠|立减|红包|抵扣|可用余额|账户余额|余额|积分|单号|订单号|交易单号|商户单号|流水号|电话|手机|卡号/;
+        : /标价|標價|原价|原價|港币|港幣|港元|HKD|HK\$|澳门币|澳門幣|澳门元|澳門元|葡币|葡幣|MOP|台币|新台幣|TWD|美元|USD|日元|JPY|英镑|GBP|欧元|EUR|新加坡元|SGD|韩元|KRW|泰铢|THB|汇率|匯率|节省|節省|优惠|優惠|立减|立減|红包|紅包|抵扣|可用余额|账户余额|余额|餘額|积分|单号|單號|订单号|交易单号|商户单号|流水号|电话|手机|卡号/;
 
   for (const line of lines) {
     const compact = line.replace(/\s+/g, '');
@@ -526,10 +527,10 @@ function extractDate(text: string, platform: ReceiptPlatform): string | null {
   const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   const datePriority =
     platform === 'e_invoice'
-      ? /开票日期|日期/
+      ? /开票日期|開票日期|日期/
       : platform === 'travel_taxi'
         ? /上车时间|下车时间|行程时间|支付时间|下单时间|时间|日期/
-        : /支付时间|交易时间|付款时间|创建时间|下单时间|消费时间|记账日期|开票日期|日期|时间/;
+        : /支付时间|支付時間|交易时间|交易時間|付款时间|付款時間|创建时间|創建時間|下单时间|下單時間|消费时间|记账日期|开票日期|日期|时间|時間/;
 
   // 1. Priority keyword lines
   for (const line of lines) {
@@ -551,7 +552,7 @@ function extractDate(text: string, platform: ReceiptPlatform): string | null {
 
   // 3. Cross-fallback: 8-digit YYYYMMDD inside WeChat/Alipay transaction or merchant order IDs
   const orderDateMatch = text.match(
-    /(?:单号|订单号|流水号)[^\n]{0,30}?(20[2-3]\d)(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])/
+    /(?:单号|單號|订单号|訂單號|流水号)[^\n]{0,30}?(20[2-3]\d)(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])/
   );
   if (orderDateMatch) {
     const formatted = formatDateParts(
