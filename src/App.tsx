@@ -311,15 +311,40 @@ export default function App() {
     if (cameraInputRef.current) cameraInputRef.current.value = '';
     if (galleryInputRef.current) galleryInputRef.current.value = '';
 
+    // Immediately materialize all selected Files into standalone binary Blobs
+    // so iOS Safari never revokes temporary file handles later during export!
+    const materialized = await Promise.all(
+      fileArr.map(async (file) => {
+        try {
+          const buf = await file.arrayBuffer();
+          const mime = file.type || 'image/jpeg';
+          return {
+            blob: new Blob([buf], { type: mime }),
+            mime,
+            lastModified: file.lastModified || Date.now(),
+          };
+        } catch {
+          return null;
+        }
+      })
+    );
+    const validFiles = materialized.filter(
+      (x): x is { blob: Blob; mime: string; lastModified: number } => x !== null
+    );
+    if (validFiles.length === 0) {
+      showToast('读取所选图片失败，请重新选择');
+      return;
+    }
+
     const createdItems: ReimbursementItem[] = [];
     const baseOrder = allItems.length > 0 ? Math.max(...allItems.map((i) => i.sortOrder)) + 1 : 1;
     const nowTs = Date.now();
     const detectedConflicts: DuplicateConflict[] = [];
 
-    for (let idx = 0; idx < fileArr.length; idx++) {
-      const file = fileArr[idx];
-      const dims = await getImageDimensions(file);
-      const fallbackDate = formatDateFromTimestamp(file.lastModified || nowTs);
+    for (let idx = 0; idx < validFiles.length; idx++) {
+      const entry = validFiles[idx];
+      const dims = await getImageDimensions(entry.blob);
+      const fallbackDate = formatDateFromTimestamp(entry.lastModified || nowTs);
       const item: ReimbursementItem = {
         id: `item-${nowTs}-${idx}-${Math.random().toString(36).slice(2, 7)}`,
         projectId: currentProjectId,
@@ -328,8 +353,8 @@ export default function App() {
         amount: 0,
         people: activeApplicant,
         note: '',
-        imageBlob: file,
-        imageMime: file.type || 'image/jpeg',
+        imageBlob: entry.blob,
+        imageMime: entry.mime,
         imageWidth: dims.width,
         imageHeight: dims.height,
         ocrStatus: 'processing',
@@ -517,7 +542,7 @@ export default function App() {
       const ascItems = [...currentItems].sort(
         (a, b) => a.createdAt - b.createdAt || a.sortOrder - b.sortOrder
       );
-      const { blob, fileName } = await exportSingleApplicantExcel(
+      const { blob, fileName, skippedImages } = await exportSingleApplicantExcel(
         activeApplicant,
         ascItems,
         currentProjectName
@@ -527,7 +552,9 @@ export default function App() {
         fileName,
         `${currentProjectName}｜${activeApplicant}的餐费报销明细表`
       );
-      if (outcome === 'shared') {
+      if (skippedImages > 0) {
+        showToast(`已导出报销表，其中 ${skippedImages} 张旧原图已失效，建议重新上传`);
+      } else if (outcome === 'shared') {
         showToast('已调起分享，可直接发给微信或财务');
       } else if (outcome === 'downloaded') {
         showToast(`已保存：${fileName}`);

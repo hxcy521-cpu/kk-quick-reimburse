@@ -258,17 +258,18 @@ interface ProofEntry {
 /**
  * Place proof images horizontally (up to 8 per band) starting at `startRow` in Columns G..N,
  * with a crisp light-blue caption bar directly beneath each image.
- * Uses 9 rows (~260-288px) for max 185px image height so the caption bar is NEVER overlapped on any DPI.
+ * Gracefully skips any legacy expired iOS File handles without aborting the export.
  */
 async function placeHorizontalProofBands(
   workbook: ExcelJS.Workbook,
   sheet: ExcelJS.Worksheet,
   proofs: ProofEntry[],
   startRow: number
-): Promise<number> {
-  if (proofs.length === 0) return startRow;
+): Promise<{ nextRow: number; skippedImages: number }> {
+  if (proofs.length === 0) return { nextRow: startRow, skippedImages: 0 };
 
   let currentRow = startRow;
+  let skippedImages = 0;
 
   for (let offset = 0; offset < proofs.length; offset += PROOFS_PER_ROW) {
     const band = proofs.slice(offset, offset + PROOFS_PER_ROW);
@@ -301,46 +302,53 @@ async function placeHorizontalProofBands(
       mergedCell.border = THIN_BORDER;
 
       if (!entry.item.imageBlob) continue;
-      const prepared = await prepareLosslessExcelImage(
-        entry.item.imageBlob,
-        entry.item.imageMime,
-        entry.item.imageWidth,
-        entry.item.imageHeight
-      );
-      const imageId = workbook.addImage({
-        buffer: prepared.buffer,
-        extension: prepared.extension,
-      });
+      try {
+        const prepared = await prepareLosslessExcelImage(
+          entry.item.imageBlob,
+          entry.item.imageMime,
+          entry.item.imageWidth,
+          entry.item.imageHeight
+        );
+        const imageId = workbook.addImage({
+          buffer: prepared.buffer,
+          extension: prepared.extension,
+        });
 
-      const display = fitInBox(
-        prepared.width,
-        prepared.height,
-        PROOF_BOX_MAX_W_PX,
-        PROOF_BOX_MAX_H_PX
-      );
+        const display = fitInBox(
+          prepared.width,
+          prepared.height,
+          PROOF_BOX_MAX_W_PX,
+          PROOF_BOX_MAX_H_PX
+        );
 
-      const padLeftPx = Math.max(6, Math.round((PROOF_CELL_W_PX - display.width) / 2));
-      const padTopPx = Math.max(8, Math.round((PROOF_CELL_H_PX - display.height) / 2));
+        const padLeftPx = Math.max(6, Math.round((PROOF_CELL_W_PX - display.width) / 2));
+        const padTopPx = Math.max(8, Math.round((PROOF_CELL_H_PX - display.height) / 2));
 
-      sheet.addImage(imageId, {
-        tl: {
-          nativeCol: PROOF_START_COL_0 + slot,
-          nativeColOff: padLeftPx * EMU_PER_PX,
-          nativeRow: imgStartRow - 1,
-          nativeRowOff: padTopPx * EMU_PER_PX,
-        } as unknown as ExcelJS.Anchor,
-        ext: {
-          width: display.width,
-          height: display.height,
-        },
-        editAs: 'oneCell',
-      });
+        sheet.addImage(imageId, {
+          tl: {
+            nativeCol: PROOF_START_COL_0 + slot,
+            nativeColOff: padLeftPx * EMU_PER_PX,
+            nativeRow: imgStartRow - 1,
+            nativeRowOff: padTopPx * EMU_PER_PX,
+          } as unknown as ExcelJS.Anchor,
+          ext: {
+            width: display.width,
+            height: display.height,
+          },
+          editAs: 'oneCell',
+        });
+      } catch {
+        skippedImages++;
+        mergedCell.value = '原图已失效\n请重新上传';
+        mergedCell.font = { name: '微软雅黑', size: 9, color: { argb: 'FF94A3B8' } };
+        mergedCell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
+      }
     }
 
     currentRow = captionRow + 2;
   }
 
-  return currentRow;
+  return { nextRow: currentRow, skippedImages };
 }
 
 function getYearMonthTag(): string {
@@ -356,7 +364,7 @@ export async function exportSingleApplicantExcel(
   applicant: string,
   items: ReimbursementItem[],
   projectName?: string
-): Promise<{ blob: Blob; fileName: string }> {
+): Promise<{ blob: Blob; fileName: string; skippedImages: number }> {
   const workbook = new ExcelJS.Workbook();
   workbook.creator = 'KINGKONG 餐费快速报销';
   workbook.created = new Date();
@@ -429,7 +437,7 @@ export async function exportSingleApplicantExcel(
     false
   );
 
-  await placeHorizontalProofBands(workbook, sheet, proofEntries, 3);
+  const { skippedImages } = await placeHorizontalProofBands(workbook, sheet, proofEntries, 3);
 
   const buffer = await workbook.xlsx.writeBuffer();
   const blob = new Blob([buffer], {
@@ -437,13 +445,13 @@ export async function exportSingleApplicantExcel(
   });
   const projPart = cleanProject ? `_${sanitizeFileName(cleanProject)}` : '';
   const fileName = `餐费报销明细表${projPart}_${sanitizeFileName(applicant)}_${getYearMonthTag()}.xlsx`;
-  return { blob, fileName };
+  return { blob, fileName, skippedImages };
 }
 
 export async function exportMasterSummaryExcel(
   groups: Array<{ applicant: string; items: ReimbursementItem[] }>,
   projectName?: string
-): Promise<{ blob: Blob; fileName: string }> {
+): Promise<{ blob: Blob; fileName: string; skippedImages: number }> {
   const workbook = new ExcelJS.Workbook();
   workbook.creator = 'KINGKONG 餐费快速报销';
   workbook.created = new Date();
@@ -466,6 +474,7 @@ export async function exportMasterSummaryExcel(
 
   let leftRow = 3;
   let rightRow = 3;
+  let totalSkippedImages = 0;
 
   if (cleanProject) {
     sheet.mergeCells('A2:E2');
@@ -543,7 +552,9 @@ export async function exportMasterSummaryExcel(
       bannerCell.alignment = { vertical: 'middle', horizontal: 'left', indent: 1 };
       rightRow++;
 
-      rightRow = await placeHorizontalProofBands(workbook, sheet, proofEntries, rightRow);
+      const placed = await placeHorizontalProofBands(workbook, sheet, proofEntries, rightRow);
+      rightRow = placed.nextRow;
+      totalSkippedImages += placed.skippedImages;
     }
   }
 
@@ -564,7 +575,7 @@ export async function exportMasterSummaryExcel(
   });
   const projPart = cleanProject ? `_${sanitizeFileName(cleanProject)}` : '';
   const fileName = `餐费报销明细表${projPart}_汇总_${getYearMonthTag()}.xlsx`;
-  return { blob, fileName };
+  return { blob, fileName, skippedImages: totalSkippedImages };
 }
 
 function getCellText(cell: ExcelJS.Cell): string {
@@ -598,17 +609,19 @@ function getCellNumber(cell: ExcelJS.Cell): number {
 }
 
 /**
- * Import an individual applicant's .xlsx file, preserving embedded original-resolution images.
- * Supports BOTH the horizontal proof wall layout (Columns G..N) and legacy Column F layout.
+ * Import an individual applicant's .xlsx from an already-read ArrayBuffer
+ * (prevents iOS Safari from revoking temporary File handles during multi-file imports).
  */
-export async function importApplicantExcel(file: File): Promise<ImportedApplicantSheet> {
+export async function importApplicantExcelFromBuffer(
+  arrayBuffer: ArrayBuffer,
+  fileName: string
+): Promise<ImportedApplicantSheet> {
   const workbook = new ExcelJS.Workbook();
-  const arrayBuffer = await file.arrayBuffer();
   await workbook.xlsx.load(arrayBuffer);
 
   const sheet = workbook.worksheets[0];
   if (!sheet) {
-    throw new Error(`文件「${file.name}」中未找到工作表`);
+    throw new Error(`文件「${fileName}」中未找到有效工作表`);
   }
 
   let applicant = '';
@@ -626,11 +639,11 @@ export async function importApplicantExcel(file: File): Promise<ImportedApplican
     }
   }
   if (!applicant) {
-    const fnMatch = file.name.match(/餐费报销明细表_(?:[^_.]+_)?([^_.]+)_\d{6}/);
+    const fnMatch = fileName.match(/餐费报销明细表_(?:[^_.]+_)?([^_.]+)_\d{6}/);
     if (fnMatch && fnMatch[1] && fnMatch[1] !== '汇总') {
       applicant = fnMatch[1].trim();
     } else {
-      const legacyMatch = file.name.match(/餐费报销明细表_([^_.]+)/);
+      const legacyMatch = fileName.match(/餐费报销明细表_([^_.]+)/);
       if (legacyMatch && legacyMatch[1] && legacyMatch[1] !== '汇总') {
         applicant = legacyMatch[1].trim();
       }
@@ -751,7 +764,7 @@ export async function importApplicantExcel(file: File): Promise<ImportedApplican
     });
   }
 
-  const finalApplicant = applicant || file.name.replace(/\.xlsx$/i, '');
+  const finalApplicant = applicant || fileName.replace(/\.xlsx$/i, '');
   for (const item of items) {
     item.applicant = finalApplicant;
     if (!item.people) item.people = finalApplicant;
@@ -761,10 +774,15 @@ export async function importApplicantExcel(file: File): Promise<ImportedApplican
     id: `sheet-${now}-${Math.random().toString(36).slice(2, 7)}`,
     applicant: finalApplicant,
     projectName: projectName || undefined,
-    fileName: file.name,
+    fileName,
     items,
     importedAt: now,
   };
+}
+
+export async function importApplicantExcel(file: File): Promise<ImportedApplicantSheet> {
+  const arrayBuffer = await file.arrayBuffer();
+  return importApplicantExcelFromBuffer(arrayBuffer, file.name);
 }
 
 export function triggerDownload(blob: Blob, fileName: string) {

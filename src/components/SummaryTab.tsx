@@ -10,9 +10,22 @@ import {
 import type { ImportedApplicantSheet, ReimbursementItem } from '../types';
 import {
   exportMasterSummaryExcel,
-  importApplicantExcel,
+  importApplicantExcelFromBuffer,
   shareOrDownloadExcel,
 } from '../services/excel';
+
+function toFriendlyError(err: unknown, fallback: string): string {
+  if (err instanceof Error) {
+    // Translate raw iOS Safari / WebKit errors into clear Chinese user messages
+    if (/not be found|NotFoundError|NotReadableError/i.test(err.message + err.name)) {
+      return '部分文件已被手机系统临时回收，请重新选择文件后再试';
+    }
+    if (/[\u4e00-\u9fa5]/.test(err.message)) {
+      return err.message;
+    }
+  }
+  return fallback;
+}
 
 interface SummaryTabProps {
   projectName: string;
@@ -25,6 +38,7 @@ export function SummaryTab({ projectName, projectLocalItems }: SummaryTabProps) 
   const [importing, setImporting] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [noticeMsg, setNoticeMsg] = useState<string | null>(null);
 
   // Group local items by applicant, sorted ascending (1, 2, 3...) for Excel export
   const localGroupMap = new Map<string, ReimbursementItem[]>();
@@ -54,18 +68,26 @@ export function SummaryTab({ projectName, projectLocalItems }: SummaryTabProps) 
   const handleImportFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
     setErrorMsg(null);
+    setNoticeMsg(null);
     setImporting(true);
     try {
+      // Read ALL selected files into memory immediately in parallel so iOS Safari
+      // cannot revoke File handles while parsing earlier sheets!
+      const fileArr = Array.from(files);
+      const loaded = await Promise.all(
+        fileArr.map(async (f) => ({
+          name: f.name,
+          buf: await f.arrayBuffer(),
+        }))
+      );
       const parsed: ImportedApplicantSheet[] = [];
-      for (const file of Array.from(files)) {
-        const sheet = await importApplicantExcel(file);
+      for (const entry of loaded) {
+        const sheet = await importApplicantExcelFromBuffer(entry.buf, entry.name);
         parsed.push(sheet);
       }
       setImportedSheets((prev) => [...prev, ...parsed]);
     } catch (err) {
-      setErrorMsg(
-        err instanceof Error ? err.message : '导入表格失败，请确认选择的是标准报销表'
-      );
+      setErrorMsg(toFriendlyError(err, '导入表格失败，请确认选择的是标准报销表'));
     } finally {
       setImporting(false);
       if (fileInputRef.current) {
@@ -101,16 +123,25 @@ export function SummaryTab({ projectName, projectLocalItems }: SummaryTabProps) 
   const handleExportMaster = async () => {
     if (combinedGroups.length === 0) return;
     setErrorMsg(null);
+    setNoticeMsg(null);
     setExporting(true);
     try {
-      const { blob, fileName } = await exportMasterSummaryExcel(combinedGroups, projectName);
+      const { blob, fileName, skippedImages } = await exportMasterSummaryExcel(
+        combinedGroups,
+        projectName
+      );
       await shareOrDownloadExcel(
         blob,
         fileName,
         `KINGKONG 餐费报销汇总大表（${projectName}）`
       );
+      if (skippedImages > 0) {
+        setNoticeMsg(
+          `汇总大表已生成！其中有 ${skippedImages} 张旧记录原图因系统缓存过期已跳过，可在表格对应位置查看标注。`
+        );
+      }
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : '导出汇总大表失败，请重试');
+      setErrorMsg(toFriendlyError(err, '导出汇总大表失败，请重试'));
     } finally {
       setExporting(false);
     }
@@ -161,6 +192,12 @@ export function SummaryTab({ projectName, projectLocalItems }: SummaryTabProps) 
       {errorMsg && (
         <div className="border-b border-rose-500/20 bg-rose-500/10 px-6 py-2.5 text-[11.5px] font-medium text-rose-500">
           {errorMsg}
+        </div>
+      )}
+
+      {noticeMsg && (
+        <div className="border-b border-amber-500/20 bg-amber-500/10 px-6 py-2.5 text-[11.5px] font-medium text-amber-600 dark:text-amber-400">
+          {noticeMsg}
         </div>
       )}
 
