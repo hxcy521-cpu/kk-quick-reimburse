@@ -1,5 +1,14 @@
-import { useState } from 'react';
-import { Check, FolderOpen, Pencil, Plus, Trash2 } from 'lucide-react';
+import { useRef, useState } from 'react';
+import {
+  Check,
+  Download,
+  FolderOpen,
+  Loader2,
+  Pencil,
+  Plus,
+  Trash2,
+  Upload,
+} from 'lucide-react';
 import type { ProjectFolder, ReimbursementItem } from '../types';
 
 interface ProjectModalProps {
@@ -12,6 +21,8 @@ interface ProjectModalProps {
   onCreate: (name: string) => void;
   onRename: (projectId: string, newName: string) => void;
   onDelete: (projectId: string) => void;
+  onExportBackup: () => Promise<void>;
+  onImportBackup: (file: File) => Promise<void>;
 }
 
 export function ProjectModal({
@@ -24,10 +35,14 @@ export function ProjectModal({
   onCreate,
   onRename,
   onDelete,
+  onExportBackup,
+  onImportBackup,
 }: ProjectModalProps) {
   const [newName, setNewName] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingName, setEditingName] = useState('');
+  const [backupBusy, setBackupBusy] = useState<'export' | 'import' | null>(null);
+  const backupInputRef = useRef<HTMLInputElement>(null);
 
   if (!open) return null;
 
@@ -52,13 +67,36 @@ export function ProjectModal({
     setEditingName('');
   };
 
+  const handleExportClick = async () => {
+    setBackupBusy('export');
+    try {
+      await onExportBackup();
+    } finally {
+      setBackupBusy(null);
+    }
+  };
+
+  const handleImportChange = async (files: FileList | null) => {
+    const file = files?.[0];
+    if (!file) return;
+    setBackupBusy('import');
+    try {
+      await onImportBackup(file);
+    } finally {
+      setBackupBusy(null);
+      if (backupInputRef.current) {
+        backupInputRef.current.value = '';
+      }
+    }
+  };
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B1220]/45 p-5 backdrop-blur-md"
       onClick={onClose}
     >
       <div
-        className="modal-animate flex max-h-[82dvh] w-full max-w-[380px] flex-col rounded-[28px] border border-[var(--line-hair)] bg-[var(--bg-modal)] p-6 shadow-[0_30px_70px_rgba(0,0,0,0.28)]"
+        className="modal-animate flex max-h-[85dvh] w-full max-w-[380px] flex-col rounded-[28px] border border-[var(--line-hair)] bg-[var(--bg-modal)] p-6 shadow-[0_30px_70px_rgba(0,0,0,0.28)]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -199,6 +237,56 @@ export function ProjectModal({
               </div>
             );
           })}
+        </div>
+
+        {/* Phone Switch Backup & Restore Footer */}
+        <div className="mt-4 border-t border-[var(--line-hair)] pt-3.5">
+          <div className="mb-2 flex items-center justify-between">
+            <span className="text-[12px] font-semibold text-[var(--ink-primary)]">
+              换机备份与恢复
+            </span>
+            <span className="text-[10.5px] text-[var(--ink-muted)]">
+              含全部项目与高清原图
+            </span>
+          </div>
+
+          <input
+            ref={backupInputRef}
+            type="file"
+            accept=".kkbackup,application/octet-stream"
+            onChange={(e) => handleImportChange(e.target.files)}
+            className="hidden"
+          />
+
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              disabled={backupBusy !== null || allItems.length === 0}
+              onClick={handleExportClick}
+              className="inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-[var(--blue-wash)] py-2.5 text-[12px] font-semibold text-[var(--blue-primary)] transition hover:bg-[var(--blue-wash-hover)] active:scale-[0.98] disabled:opacity-40"
+            >
+              {backupBusy === 'export' ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Download className="h-3.5 w-3.5" />
+              )}
+              导出全部备份
+            </button>
+
+            <button
+              type="button"
+              disabled={backupBusy !== null}
+              onClick={() => backupInputRef.current?.click()}
+              className="inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-[var(--bg-surface)] py-2.5 text-[12px] font-semibold text-[var(--ink-secondary)] ring-1 ring-[var(--line-hair)] transition hover:text-[var(--blue-primary)] active:scale-[0.98] disabled:opacity-40"
+            >
+              {backupBusy === 'import' ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Upload className="h-3.5 w-3.5" />
+              )}
+              从备份恢复
+            </button>
+          </div>
         </div>
       </div>
     </div>

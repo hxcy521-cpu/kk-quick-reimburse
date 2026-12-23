@@ -39,6 +39,7 @@ import {
   recognizeReceipt,
 } from './services/ocr';
 import { exportSingleApplicantExcel, shareOrDownloadExcel } from './services/excel';
+import { exportFullBackup, parseFullBackup, shareOrDownloadBackup } from './services/backup';
 import { ReceiptCard } from './components/ReceiptCard';
 import { SummaryTab } from './components/SummaryTab';
 import { InstallGuideModal } from './components/InstallGuideModal';
@@ -279,6 +280,103 @@ export default function App() {
       await setCurrentProjectId(fallbackId);
     }
     showToast(`已删除项目夹「${target.name}」`);
+  };
+
+  const handleExportBackup = async () => {
+    try {
+      const { blob, fileName, skippedImages } = await exportFullBackup({
+        projects,
+        items: allItems,
+        savedApplicants,
+        currentApplicant: trimmedApplicant,
+        currentProjectId,
+      });
+      const outcome = await shareOrDownloadBackup(blob, fileName);
+      if (skippedImages > 0) {
+        showToast(`已导出备份，其中 ${skippedImages} 张已失效旧图未能打包`);
+      } else if (outcome === 'shared') {
+        showToast('已调起分享，可发给微信文件传输助手保存');
+      } else if (outcome === 'downloaded') {
+        showToast(`已保存备份：${fileName}`);
+      }
+    } catch {
+      showToast('导出备份失败，请重试');
+    }
+  };
+
+  const handleImportBackup = async (file: File) => {
+    try {
+      const ab = await file.arrayBuffer();
+      const parsed = await parseFullBackup(ab);
+
+      // Smart merge projects (reuse existing project if same id or same name)
+      const mergedProjects = [...projects];
+      const projectIdRemap = new Map<string, string>();
+      for (const p of parsed.projects) {
+        const byId = mergedProjects.find((x) => x.id === p.id);
+        if (byId) {
+          projectIdRemap.set(p.id, byId.id);
+          continue;
+        }
+        const byName = mergedProjects.find((x) => x.name === p.name);
+        if (byName) {
+          projectIdRemap.set(p.id, byName.id);
+          continue;
+        }
+        mergedProjects.push(p);
+        projectIdRemap.set(p.id, p.id);
+      }
+      await saveProjects(mergedProjects);
+      setProjects(mergedProjects);
+
+      // Smart merge items (skip any item ID already present locally)
+      const existingIds = new Set(allItemsRef.current.map((x) => x.id));
+      let addedCount = 0;
+      const newItems: ReimbursementItem[] = [];
+      for (const item of parsed.items) {
+        if (existingIds.has(item.id)) continue;
+        const mapped: ReimbursementItem = {
+          ...item,
+          projectId: projectIdRemap.get(item.projectId) ?? item.projectId ?? DEFAULT_PROJECT_ID,
+        };
+        await saveItem(mapped);
+        newItems.push(mapped);
+        addedCount++;
+      }
+
+      const nextAll = [...newItems, ...allItemsRef.current].sort(
+        (a, b) => b.createdAt - a.createdAt || b.sortOrder - a.sortOrder
+      );
+      allItemsRef.current = nextAll;
+      setAllItems(nextAll);
+
+      // Restore applicants & current applicant if empty
+      for (const name of parsed.savedApplicants) {
+        if (name.trim()) {
+          await setCurrentApplicant(name.trim(), true);
+        }
+      }
+      if (!trimmedApplicant && parsed.currentApplicant) {
+        setApplicant(parsed.currentApplicant);
+        await setCurrentApplicant(parsed.currentApplicant, true);
+      } else if (trimmedApplicant) {
+        await setCurrentApplicant(trimmedApplicant, true);
+      }
+      const nextApplicants = await getSavedApplicants();
+      setSavedApplicants(nextApplicants);
+
+      showToast(
+        addedCount > 0
+          ? `恢复成功！已导入 ${addedCount} 笔记录与高清原图`
+          : '备份中的记录本机均已存在，无需重复导入'
+      );
+    } catch (err) {
+      const msg =
+        err instanceof Error && /[\u4e00-\u9fa5]/.test(err.message)
+          ? err.message
+          : '恢复备份失败，请确认选择的是正确的备份文件';
+      showToast(msg);
+    }
   };
 
   const handleApplicantChange = async (value: string, remember = false) => {
@@ -1051,6 +1149,8 @@ export default function App() {
         onCreate={handleCreateProject}
         onRename={handleRenameProject}
         onDelete={handleDeleteProject}
+        onExportBackup={handleExportBackup}
+        onImportBackup={handleImportBackup}
       />
 
       {/* Install Guide Modal */}
